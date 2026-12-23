@@ -72,9 +72,9 @@ pub(super) fn strength(value: f64) -> f64 {
 pub(super) fn hair_color(person: &Person) -> Color {
     let grey = person.aging.grey;
     let white = ((person.aging.lines - 0.2) * 1.25).clamp(0.0, 1.0) * grey;
-    greyed(person.hair_color, (grey / 0.75).min(1.0) * 0.92)
-        .mix(WHITE, white)
-        .mix([10.0, 10.0, 18.0], 0.55 * strength(person.marks.wet))
+    let dry = greyed(person.hair_color, (grey / 0.75).min(1.0) * 0.92).mix(WHITE, white);
+    let wet = dry.0.map(|v| f64::from(v) * 0.5);
+    dry.mix(wet, 0.6 * strength(person.marks.wet))
 }
 
 /// The brows grey half as far as the head.

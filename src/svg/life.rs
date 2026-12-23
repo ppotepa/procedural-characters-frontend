@@ -26,7 +26,9 @@ fn pale(skin: Color, share: f64) -> Color {
 pub(super) fn fit(person: &mut Person) {
     person.skin = pale(person.skin, strength(person.marks.pallor));
     let wet = strength(person.marks.wet);
-    person.hair_color = person.hair_color.mix([10.0, 10.0, 18.0], 0.45 * wet);
+    // Darker by its own colour: grey hair stays grey in the rain.
+    let soaked = person.hair_color.0.map(|v| f64::from(v) * 0.5);
+    person.hair_color = person.hair_color.mix(soaked, 0.6 * wet);
 }
 
 /// The lips lose their colour with the skin.
