@@ -133,36 +133,40 @@ impl Atlas {
         &self.rgba
     }
 
-    /// Write RFC 1950 stored blocks to avoid a compression dependency.
     pub fn png(&self) -> Vec<u8> {
-        let mut raw = Vec::with_capacity((self.width * 4 + 1) * self.height);
-        for row in self.rgba.chunks_exact(self.width * 4) {
-            raw.push(0);
-            raw.extend_from_slice(row);
-        }
-        let mut zlib = vec![0x78, 0x01];
-        for (i, block) in raw.chunks(65535).enumerate() {
-            let len = block.len() as u16;
-            zlib.push(u8::from((i + 1) * 65535 >= raw.len()));
-            zlib.extend_from_slice(&len.to_le_bytes());
-            zlib.extend_from_slice(&(!len).to_le_bytes());
-            zlib.extend_from_slice(block);
-        }
-        let (a, b) = raw.into_iter().fold((1_u32, 0_u32), |(a, b), value| {
-            let a = (a + u32::from(value)) % 65521;
-            (a, (b + a) % 65521)
-        });
-        zlib.extend_from_slice(&((b << 16) | a).to_be_bytes());
-        let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
-        let mut header = Vec::with_capacity(13);
-        header.extend_from_slice(&(self.width as u32).to_be_bytes());
-        header.extend_from_slice(&(self.height as u32).to_be_bytes());
-        header.extend_from_slice(&[8, 6, 0, 0, 0]);
-        chunk(&mut png, b"IHDR", &header);
-        chunk(&mut png, b"IDAT", &zlib);
-        chunk(&mut png, b"IEND", &[]);
-        png
+        encode_png(self.width, self.height, &self.rgba)
     }
+}
+
+/// Write RFC 1950 stored blocks to avoid a compression dependency.
+pub(crate) fn encode_png(width: usize, height: usize, rgba: &[u8]) -> Vec<u8> {
+    let mut raw = Vec::with_capacity((width * 4 + 1) * height);
+    for row in rgba.chunks_exact(width * 4) {
+        raw.push(0);
+        raw.extend_from_slice(row);
+    }
+    let mut zlib = vec![0x78, 0x01];
+    for (i, block) in raw.chunks(65535).enumerate() {
+        let len = block.len() as u16;
+        zlib.push(u8::from((i + 1) * 65535 >= raw.len()));
+        zlib.extend_from_slice(&len.to_le_bytes());
+        zlib.extend_from_slice(&(!len).to_le_bytes());
+        zlib.extend_from_slice(block);
+    }
+    let (a, b) = raw.into_iter().fold((1_u32, 0_u32), |(a, b), value| {
+        let a = (a + u32::from(value)) % 65521;
+        (a, (b + a) % 65521)
+    });
+    zlib.extend_from_slice(&((b << 16) | a).to_be_bytes());
+    let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
+    let mut header = Vec::with_capacity(13);
+    header.extend_from_slice(&(width as u32).to_be_bytes());
+    header.extend_from_slice(&(height as u32).to_be_bytes());
+    header.extend_from_slice(&[8, 6, 0, 0, 0]);
+    chunk(&mut png, b"IHDR", &header);
+    chunk(&mut png, b"IDAT", &zlib);
+    chunk(&mut png, b"IEND", &[]);
+    png
 }
 
 fn chunk(png: &mut Vec<u8>, name: &[u8; 4], data: &[u8]) {

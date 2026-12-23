@@ -2,6 +2,7 @@
 pub mod animation;
 pub mod articulation;
 pub mod atlas;
+pub mod character;
 mod color;
 mod diffusion;
 pub mod emotion;
@@ -16,8 +17,10 @@ pub mod performance;
 pub mod postfx;
 pub mod renderer;
 pub mod scene;
+pub mod sculpt;
 pub mod speech;
 mod stabilization;
+pub mod svg;
 #[cfg(target_arch = "wasm32")]
 mod wasm_scene;
 pub use color::ColorPalette;
