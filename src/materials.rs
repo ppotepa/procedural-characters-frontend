@@ -276,6 +276,10 @@ pub(crate) fn shade(
                     });
                     shine *= 1.0 - 0.66 * alpha;
                 }
+                // A patch lies over the beard.
+                if let Some(face) = face.filter(|_| part == 1 && z > -32.0) {
+                    albedo = sculpt::patch(painted, face.eyes, [x, y], albedo);
+                }
             }
             material_ids::FABRIC => {
                 let seam = y - 0.083 * z + 0.00018 * (x - 200.0).powi(2);
@@ -314,6 +318,9 @@ pub(crate) fn shade(
                 if let Some(face) = face {
                     albedo = dusted(painted, &face, Spot::Cloth, [x, y], albedo);
                 }
+                if part == 0 {
+                    albedo = sculpt::sling(painted, [x, y], albedo);
+                }
                 albedo = grain(albedo, x, y);
             }
             material_ids::OVER => {
@@ -322,7 +329,7 @@ pub(crate) fn shade(
                 if let Some(face) = face {
                     albedo = dusted(painted, &face, Spot::Cloth, [x, y], albedo);
                 }
-                albedo = grain(albedo, x, y);
+                albedo = grain(sculpt::sling(painted, [x, y], albedo), x, y);
             }
             material_ids::NECK => albedo = grain(albedo, x, y),
             material_ids::FUR => {
@@ -331,7 +338,12 @@ pub(crate) fn shade(
                 albedo = albedo.map(|v| v * (1.0 + 0.42 * tuft + 0.2 * hair));
                 shine *= 0.2;
             }
-            material_ids::TEETH if part != 2 => albedo = grain(albedo, x, y),
+            material_ids::TEETH if part != 2 => {
+                if let Some(face) = face {
+                    albedo = sculpt::seeping(painted, face.eyes, [x, y], albedo);
+                }
+                albedo = grain(albedo, x, y);
+            }
             material_ids::TEETH => {
                 albedo = albedo
                     .map(|v| v * 0.94 * (1.0 - 0.47 * smoothstep(12.0, 38.0, (x - 200.0).abs())));

@@ -197,3 +197,50 @@ fn age_every_mark_of_life_and_every_chosen_feature_change_the_picture() {
         changed(&|p| p.face.shape.ears = end);
     }
 }
+
+#[test]
+fn every_stage_of_a_hurt_a_sling_and_every_feeling_change_the_picture() {
+    use crate::character::{Feeling, Healing, Hurt, HurtKind, HurtPart};
+    let mut plain = actors()[0].clone();
+    plain.marks = Default::default();
+    let base = picture(&plain);
+    for part in [HurtPart::Brow, HurtPart::Cheek, HurtPart::Jaw] {
+        let mut seen = vec![base.clone()];
+        for healing in [
+            Healing::Fresh,
+            Healing::Dressed,
+            Healing::Scab,
+            Healing::Fading,
+            Healing::Scar,
+        ] {
+            let mut person = plain.clone();
+            person.marks.hurts[0] = Hurt {
+                kind: HurtKind::Gore,
+                part,
+                side: -1.0,
+                depth: 0.67,
+                healing,
+            };
+            let next = picture(&person);
+            assert!(!seen.contains(&next), "{part:?} {healing:?}");
+            seen.push(next);
+        }
+    }
+    let mut person = plain.clone();
+    person.marks.sling = 1.0;
+    assert_ne!(picture(&person), base);
+    let mut solid = Sculpture::new(&plain, &small());
+    let mut seen = vec![base];
+    for feeling in [
+        Feeling::Pain,
+        Feeling::Fear,
+        Feeling::Sadness,
+        Feeling::Shame,
+        Feeling::Weariness,
+    ] {
+        solid.draw(&Pose::of(feeling));
+        let next = solid.paint(&crate::window::View::whole(96));
+        assert!(!seen.contains(&next), "{feeling:?}");
+        seen.push(next);
+    }
+}

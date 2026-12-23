@@ -231,7 +231,7 @@ fn girth(head: &Head, hair: &Part, level: f64) -> [f64; SECTORS] {
     reach
 }
 
-pub(super) fn add_bandage(mesh: &mut Mesh, head: &Head, hair: &Part) {
+pub(super) fn add_bandage(mesh: &mut Mesh, head: &Head, hair: &Part, knot: Option<f64>) {
     let levels = [-0.5, 0.0, 0.5].map(|t| BROW + t * BAND);
     let reach = levels.map(|level| girth(head, hair, level));
     // The linen is the pale stuff of the teeth, shaded as cloth on the accessories.
@@ -247,4 +247,15 @@ pub(super) fn add_bandage(mesh: &mut Mesh, head: &Head, hair: &Part) {
         let y = BROW + (v - 0.5) * BAND + 14.0 * (-a.cos()).max(0.0);
         [200.0 + r * a.sin(), y, AXIS + r * a.cos()]
     });
+    if let Some(side) = knot {
+        let a: f64 = side * 1.2;
+        let sector = ((a.rem_euclid(TAU) / TAU * SECTORS as f64) as usize) % SECTORS;
+        let r = reach[1][sector] + 12.0;
+        let at = [200.0 + r * a.sin(), BROW, AXIS + r * a.cos()];
+        mesh.oval(material::TEETH, at, [19.0, 22.0, 16.0], 12);
+        for drop in [24.0, 40.0] {
+            let tail = [at[0] + side * (drop - 30.0) * 0.4, BROW + drop, at[2]];
+            mesh.oval(material::TEETH, tail, [8.0, 13.0, 8.0], 8);
+        }
+    }
 }

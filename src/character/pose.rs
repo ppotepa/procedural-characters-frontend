@@ -39,7 +39,70 @@ pub struct Pose {
     pub hair_swing: [f64; 2],
 }
 
+/// Feelings a face can show beside joy, anger, surprise and distrust.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Feeling {
+    Pain,
+    Fear,
+    Sadness,
+    Shame,
+    Weariness,
+}
+
 impl Pose {
+    /// The targets of a feeling, played large enough for a picture 42 pixels wide.
+    pub fn of(feeling: Feeling) -> Self {
+        let rest = Self::default();
+        match feeling {
+            Feeling::Pain => Self {
+                worry: 70.0,
+                brow: -45.0,
+                lids: -75.0,
+                tension: 85.0,
+                spread: 60.0,
+                open: 16.0,
+                smile: -45.0,
+                cheek: 70.0,
+                tilt: 4.0,
+                ..rest
+            },
+            Feeling::Fear => Self {
+                brow: 80.0,
+                worry: 100.0,
+                lids: 85.0,
+                open: 30.0,
+                spread: 45.0,
+                smile: -40.0,
+                ..rest
+            },
+            Feeling::Sadness => Self {
+                worry: 100.0,
+                brow: 15.0,
+                lids: -35.0,
+                smile: -85.0,
+                vertical: 25.0,
+                ..rest
+            },
+            Feeling::Shame => Self {
+                worry: 55.0,
+                lids: -50.0,
+                smile: -35.0,
+                vertical: 85.0,
+                gaze: -35.0,
+                nod: 8.0,
+                ..rest
+            },
+            Feeling::Weariness => Self {
+                lids: -80.0,
+                brow: 25.0,
+                smile: -25.0,
+                open: 8.0,
+                nod: 4.0,
+                ..rest
+            },
+        }
+    }
+
     pub fn jaw(&self) -> f64 {
         self.jaw.unwrap_or(self.open)
     }

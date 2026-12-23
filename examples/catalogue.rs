@@ -1,7 +1,7 @@
 //! Every variant of one feature side by side, at the size a small game portrait has, and how far each is from its
 //! nearest neighbour: `catalogue <flat|solid> <feature> <out.png> [scale] [only,these,names]`.
 //!
-//! Features: cut, hat, beard, outfit, weave, over, neck, mark, years, shape (each pair compared end to end). The sheet shows the same row of variants for a
+//! Features: cut, hat, beard, outfit, weave, over, neck, mark, hurt, mood, years, shape (each pair compared end to end). The sheet shows the same row of variants for a
 //! man, a woman and a heavier man. A pixel is changed when its channels differ by more than 48 in sum.
 use procedural_characters::character::*;
 use procedural_characters::Window;
@@ -10,14 +10,14 @@ const SIZE: [usize; 2] = [42, 60];
 const GROUND: [u32; 3] = [196, 180, 150];
 const ACROSS: usize = 10;
 
-/// A name and the change it makes to a person.
-type Variant = (String, Box<dyn Fn(&mut Person)>);
+/// A name, the change it makes to a person and the face they pull.
+type Variant = (String, Box<dyn Fn(&mut Person)>, Pose);
 
 /// Sets one choice of the features.
 type End = fn(&mut Shape, f64);
 
 fn variant(name: &str, change: impl Fn(&mut Person) + 'static) -> Variant {
-    (name.to_owned(), Box::new(change))
+    (name.to_owned(), Box::new(change), Pose::default())
 }
 
 fn variants(feature: &str) -> Option<(f64, Vec<Variant>)> {
@@ -143,6 +143,85 @@ fn variants(feature: &str) -> Option<(f64, Vec<Variant>)> {
             all.extend([Soot, Flour, Clay, Sawdust, Ink, Soil].map(dirt));
             (10.0, all)
         }
+        "mood" => {
+            use Feeling::*;
+            let of = |name: &str, pose| (name.to_owned(), Box::new(|_: &mut Person| {}) as _, pose);
+            let rest = Pose::default();
+            let mut all: Vec<Variant> = vec![
+                of("none", rest),
+                of(
+                    "joy",
+                    Pose {
+                        smile: 95.0,
+                        lids: -14.0,
+                        cheek: 60.0,
+                        open: 14.0,
+                        ..rest
+                    },
+                ),
+                of(
+                    "anger",
+                    Pose {
+                        smile: -85.0,
+                        worry: -100.0,
+                        brow: -40.0,
+                        tension: 40.0,
+                        ..rest
+                    },
+                ),
+                of(
+                    "surprise",
+                    Pose {
+                        brow: 95.0,
+                        worry: 60.0,
+                        lids: 70.0,
+                        open: 55.0,
+                        jaw: Some(60.0),
+                        round: 40.0,
+                        ..rest
+                    },
+                ),
+            ];
+            all.extend(
+                [Pain, Fear, Sadness, Shame, Weariness].map(|f| of(&format!("{f:?}"), Pose::of(f))),
+            );
+            (10.0, all)
+        }
+        "hurt" => {
+            use Healing::*;
+            let of = |name: &str, kind, part, side, healing| {
+                variant(name, move |p| {
+                    p.marks.hurts[0] = Hurt {
+                        kind,
+                        part,
+                        side,
+                        depth: 0.67,
+                        healing,
+                    }
+                })
+            };
+            let (cut, gore, bruise) = (HurtKind::Cut, HurtKind::Gore, HurtKind::Bruise);
+            let (brow, cheek, jaw) = (HurtPart::Brow, HurtPart::Cheek, HurtPart::Jaw);
+            let mut all = vec![variant("none", |_| {})];
+            for (part, name) in [(cheek, "cheek"), (brow, "brow"), (jaw, "jaw")] {
+                for healing in [Fresh, Dressed, Scab, Fading, Scar] {
+                    all.push(of(
+                        &format!("{name} {healing:?}"),
+                        gore,
+                        part,
+                        -1.0,
+                        healing,
+                    ));
+                }
+            }
+            all.push(of("cut", cut, cheek, -1.0, Fresh));
+            all.push(of("bruise", bruise, cheek, -1.0, Fresh));
+            all.push(of("far side", gore, cheek, 1.0, Fresh));
+            all.push(variant("sling", |p| {
+                (p.marks.sling, p.marks.sling_side) = (1.0, -1.0)
+            }));
+            (10.0, all)
+        }
         "shape" => {
             let of = |name: &str, set: End, end: f64| {
                 variant(&format!("{name}{end:+}"), move |p| {
@@ -182,7 +261,7 @@ fn variants(feature: &str) -> Option<(f64, Vec<Variant>)> {
 }
 
 #[cfg(feature = "flat")]
-fn flat(person: &Person, window: &Window) -> Vec<u8> {
+fn flat(person: &Person, pose: &Pose, window: &Window) -> Vec<u8> {
     use procedural_characters::svg::{Options, Portrait, Style};
     let mut portrait = Portrait::new(person, &Options::default());
     portrait.set_style(&Style {
@@ -192,16 +271,16 @@ fn flat(person: &Person, window: &Window) -> Vec<u8> {
         contrast: 1.12,
         ..Style::NATURAL
     });
-    portrait.draw(&Pose::default());
+    portrait.draw(pose);
     portrait.paint(window)
 }
 #[cfg(not(feature = "flat"))]
-fn flat(_: &Person, _: &Window) -> Vec<u8> {
+fn flat(_: &Person, _: &Pose, _: &Window) -> Vec<u8> {
     panic!("built without the flat portrait")
 }
 
 #[cfg(feature = "solid")]
-fn solid(person: &Person, window: &Window) -> Vec<u8> {
+fn solid(person: &Person, pose: &Pose, window: &Window) -> Vec<u8> {
     use procedural_characters::renderer::View;
     use procedural_characters::sculpt::{SculptOptions, Sculpture};
     let options = SculptOptions {
@@ -217,10 +296,11 @@ fn solid(person: &Person, window: &Window) -> Vec<u8> {
         shadows: true,
         ..View::default()
     });
+    portrait.draw(pose);
     portrait.paint(window)
 }
 #[cfg(not(feature = "solid"))]
-fn solid(_: &Person, _: &Window) -> Vec<u8> {
+fn solid(_: &Person, _: &Pose, _: &Window) -> Vec<u8> {
     panic!("built without the solid portrait")
 }
 
@@ -289,7 +369,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let scale: usize = rest.first().map_or(Ok(3), |s| s.parse())?;
     let only: Vec<&str> = rest.get(1).map_or(Vec::new(), |s| s.split(',').collect());
     let (least, mut all) = variants(feature).ok_or("no such feature")?;
-    all.retain(|(name, _)| only.is_empty() || only.contains(&name.as_str()));
+    all.retain(|(name, _, _)| only.is_empty() || only.contains(&name.as_str()));
     let window = Window {
         x: -70.0,
         y: 312.0 - 270.0 * SIZE[1] as f64 / SIZE[0] as f64,
@@ -305,7 +385,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     for (n, who) in people.iter().enumerate() {
         let pictures: Vec<Vec<u8>> = all
             .iter()
-            .map(|(_, change)| {
+            .map(|(_, change, pose)| {
                 let mut person = who.clone();
                 (person.hat, person.glasses, person.beard) = (None, None, None);
                 person.outfit = Outfit::Plain(Neckline::Crew);
@@ -316,7 +396,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         ((u32::from(p[i]) * a + GROUND[i] * (255 - a)) / 255) as u8
                     })
                 };
-                draw(&person, &window).chunks(4).flat_map(over).collect()
+                draw(&person, pose, &window)
+                    .chunks(4)
+                    .flat_map(over)
+                    .collect()
             })
             .collect();
         for (i, picture) in pictures.iter().enumerate() {
@@ -339,7 +422,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     std::fs::write(out, png(width, height, &sheet))?;
     let total = (SIZE[0] * SIZE[1]) as f64;
-    for ((name, _), (gap, other)) in all.iter().zip(&nearest).filter(|(_, n)| n.0 != usize::MAX) {
+    for ((name, _, _), (gap, other)) in all.iter().zip(&nearest).filter(|(_, n)| n.0 != usize::MAX)
+    {
         let verdict = if *gap as f64 >= least { "ok " } else { "LOW" };
         println!(
             "{verdict} {name:<16} {gap:>4} px {:>5.1}%  nearest {other}",

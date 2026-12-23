@@ -296,5 +296,8 @@ pub(crate) fn marks(
         albedo = age(painted, eyes, spot, at, albedo);
         albedo = skin(painted, eyes, nose, spot, at, albedo);
     }
+    if spot == Spot::Face {
+        albedo = super::wounds::wounds(painted, eyes, at, albedo);
+    }
     dirt(painted, spot, at, albedo)
 }

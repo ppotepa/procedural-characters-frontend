@@ -18,6 +18,53 @@ pub enum Dirt {
     Soil,
 }
 
+/// What made a hurt.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum HurtKind {
+    Bruise,
+    #[default]
+    Cut,
+    /// Torn by a tusk: broad and ragged.
+    Gore,
+}
+
+/// Where a hurt sits in a portrait.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum HurtPart {
+    #[default]
+    Brow,
+    Cheek,
+    Jaw,
+}
+
+/// How far a hurt has healed.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Healing {
+    /// Open and red.
+    #[default]
+    Fresh,
+    /// Under a linen dressing: a band round the brow, a patch on the cheek, a cloth under the chin.
+    Dressed,
+    /// A dark crust.
+    Scab,
+    /// A pink mark.
+    Fading,
+    /// A pale line that stays.
+    Scar,
+}
+
+/// One hurt on the face; none when `depth` is 0.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Hurt {
+    pub kind: HurtKind,
+    pub part: HurtPart,
+    /// The side of the picture: -1 the left, 1 the right.
+    pub side: f64,
+    /// 0 none, 1 heavy.
+    pub depth: f64,
+    pub healing: Healing,
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Marks {
     /// A scar down one cheek, on the side of the parting: at 1 long and pale, at 0.3 short and faint.
@@ -38,4 +85,9 @@ pub struct Marks {
     pub wet: f64,
     pub dirt: f64,
     pub dirt_kind: Dirt,
+    /// The hurts on the face. They come beside `scar`, `bandage` and `bruise`, which stay.
+    pub hurts: [Hurt; 3],
+    /// An arm in a linen sling over the garment, 0 or 1, and the side it is on as in `Hurt::side`.
+    pub sling: f64,
+    pub sling_side: f64,
 }

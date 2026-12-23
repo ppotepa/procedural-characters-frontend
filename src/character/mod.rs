@@ -13,8 +13,8 @@ pub use anatomy::Anatomy;
 pub use cast::{actors, gallery};
 pub use color::Color;
 pub use face::{cheek_action, lid_bounds, lid_slope, mouth_landmarks, CheekAction, MouthLandmarks};
-pub use marks::{Dirt, Marks};
-pub use pose::Pose;
+pub use marks::{Dirt, Healing, Hurt, HurtKind, HurtPart, Marks};
+pub use pose::{Feeling, Pose};
 pub use wear::{Neckwear, Over, Wear, Weave};
 
 use crate::animation::{hash_key, Stream};

@@ -41,6 +41,7 @@ pub mod style;
 mod tests;
 mod village_hats;
 mod wear;
+mod wounds;
 
 pub use crate::window::View;
 pub use rig::{render, Options, Portrait};

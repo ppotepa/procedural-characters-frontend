@@ -2,7 +2,7 @@
 //! marks on a face. Everything is placed by the rest position, so that it stays put when the body moves.
 use super::bust;
 use super::years::strength;
-use crate::character::{Cut, Dirt, Hat, Outfit, Over, Person, Weave};
+use crate::character::{Cut, Dirt, Hat, Hurt, Outfit, Over, Person, Weave};
 use std::f32::consts::TAU;
 
 /// The choices of a person that the renderer paints.
@@ -36,6 +36,9 @@ pub struct Painted {
     pub dirt_kind: Option<Dirt>,
     /// The person's own place for strewn specks.
     pub seed: f32,
+    pub hurts: [Hurt; 3],
+    pub sling: f32,
+    pub sling_side: f32,
 }
 
 impl Painted {
@@ -71,6 +74,13 @@ impl Painted {
             dirt: strength(person.marks.dirt) as f32,
             dirt_kind: Some(person.marks.dirt_kind),
             seed: person.identity.phase as f32,
+            hurts: person.marks.hurts,
+            sling: person.marks.sling as f32,
+            sling_side: if person.marks.sling_side < 0.0 {
+                -1.0
+            } else {
+                1.0
+            },
         }
     }
 }

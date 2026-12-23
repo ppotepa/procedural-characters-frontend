@@ -232,3 +232,38 @@ fn each_end_of_every_shape_of_the_features_has_its_own_picture() {
         }
     }
 }
+
+#[test]
+fn every_healing_of_each_part_and_every_face_changes_the_picture() {
+    use crate::character::{Feeling, Healing, Hurt, HurtKind, HurtPart, Person};
+    let paint = |change: &dyn Fn(&mut Person), pose: &Pose| {
+        let mut person = actors()[0].clone();
+        change(&mut person);
+        let mut portrait = Portrait::new(&person, &Options::default());
+        portrait.set_style(&Style::NATURAL);
+        portrait.draw(pose);
+        portrait.paint(&View::whole(64))
+    };
+    let mut seen = vec![paint(&|_| {}, &Pose::default())];
+    use Healing::*;
+    for part in [HurtPart::Brow, HurtPart::Cheek, HurtPart::Jaw] {
+        for healing in [Fresh, Dressed, Scab, Fading, Scar] {
+            let hurt = Hurt {
+                kind: HurtKind::Cut,
+                part,
+                side: 1.0,
+                depth: 0.67,
+                healing,
+            };
+            seen.push(paint(&|p| p.marks.hurts[0] = hurt, &Pose::default()));
+        }
+    }
+    seen.push(paint(&|p| p.marks.sling = 1.0, &Pose::default()));
+    use Feeling::*;
+    for feeling in [Pain, Fear, Sadness, Shame, Weariness] {
+        seen.push(paint(&|_| {}, &Pose::of(feeling)));
+    }
+    for (i, picture) in seen.iter().enumerate() {
+        assert!(!seen[..i].contains(picture), "{i}");
+    }
+}

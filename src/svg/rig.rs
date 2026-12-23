@@ -21,6 +21,7 @@ use super::shape;
 use super::specks::{add_freckles, grain_path};
 use super::style::Style;
 use super::village_hats::cover_hair;
+use super::wounds;
 use super::Eye;
 use crate::character::{Beard, Cut, Identity, Person, Pose};
 
@@ -206,6 +207,7 @@ impl Portrait {
         draw_bust(svg, base.neck, base.shirt, &person, id);
         age::draw_neck(svg, base.neck, &person);
         life::draw_shoulders(svg, base.shirt, &person);
+        wounds::draw_sling(svg, base.shirt, &person);
         age::grey_brows(svg, base.brows, source.hair_color, &person);
         draw_features(svg, base.nose, base.ears, &person);
         let placed = svg.text(base.nose, "transform");
@@ -269,6 +271,7 @@ impl Portrait {
         age::draw_skin(svg, surface, &person);
         life::draw_skin(svg, surface, &person);
         draw_skin_marks(svg, surface, &person);
+        wounds::draw_skin(svg, surface, &person);
         svg.after(base.skin, &[clip, surface]);
         let beard = add_beard(svg, surface, [base.hair, silhouette], &person, id);
 
@@ -331,6 +334,7 @@ impl Portrait {
         let anchors = [eyes[0].anchor, eyes[1].anchor];
         let glasses = add_glasses(svg, base.hair, surface, &person, anchors, eye_width);
         draw_bandage(svg, head, &person);
+        wounds::draw_dressings(svg, head, &person);
         draw_hat(svg, head, &person, id);
         cover_hair(
             svg,

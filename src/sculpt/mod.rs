@@ -20,10 +20,11 @@ mod skin;
 #[cfg(test)]
 mod wear_tests;
 mod whiskers;
+mod wounds;
 mod wraps;
 mod years;
 
-use crate::character::{Beard, Hat, Person, Pose};
+use crate::character::{Beard, Hat, HurtPart, Person, Pose};
 use crate::geometry::{Aperture, Appearance, BeardGuide, EyeGuide, Geometry, Part};
 use crate::renderer::View;
 use eyes::Orbit;
@@ -36,6 +37,7 @@ pub use paint::Painted;
 pub(crate) use paint::{cloth, hat as hat_paint, over, scalp};
 use std::f64::consts::PI;
 pub(crate) use whiskers::beard_coverage;
+pub(crate) use wounds::{patch, seeping, sling};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SculptOptions {
@@ -96,8 +98,13 @@ impl Sculpture {
             hair::add_hair(&mut hair, &rest, person, under_hat);
         }
         let mut accessories = Mesh::new(options.detail);
-        if person.marks.bandage > 0.0 {
-            over::add_bandage(&mut accessories, &rest, &hair.part);
+        // A dressing on the brow is the bandage itself, with a knot at the side of the hurt.
+        let knot = wounds::dressed(&person.marks.hurts, HurtPart::Brow);
+        if person.marks.bandage > 0.0 || knot.is_some() {
+            over::add_bandage(&mut accessories, &rest, &hair.part, knot);
+        }
+        if wounds::dressed(&person.marks.hurts, HurtPart::Jaw).is_some() {
+            wounds::add_jaw_cloth(&mut accessories, &rest);
         }
         if options.extras {
             glasses::add_glasses(&mut accessories, &rest, person);

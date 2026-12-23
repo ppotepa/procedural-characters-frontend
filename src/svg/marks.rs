@@ -2,7 +2,7 @@
 use super::art;
 use super::dom::{Node, Svg};
 use super::path::bounds;
-use crate::character::{Cut, Head, Person};
+use crate::character::{Cut, Head, Healing, HurtPart, Person};
 
 /// The scar and the bruise, on the skin and cut to its outline.
 pub(super) fn draw_skin_marks(svg: &mut Svg, surface: Node, person: &Person) {
@@ -59,7 +59,7 @@ pub(super) fn draw_skin_marks(svg: &mut Svg, surface: Node, person: &Person) {
 }
 
 /// Half the width of the head and its hair at the forehead.
-fn half_width(person: &Person) -> f64 {
+pub(super) fn half_width(person: &Person) -> f64 {
     let outline = match person.face.head {
         Head::Narrow => art::HEAD_NARROW,
         Head::Soft => art::HEAD_SOFT,
@@ -78,7 +78,11 @@ fn half_width(person: &Person) -> f64 {
 
 /// A linen band round the forehead. It is drawn before the hat, which covers it.
 pub(super) fn draw_bandage(svg: &mut Svg, head: Node, person: &Person) {
-    if person.marks.bandage <= 0.0 {
+    // A dressed brow is this band, so that the two never double.
+    let dressed = person.marks.hurts.iter().find(|hurt| {
+        hurt.depth > 0.0 && hurt.part == HurtPart::Brow && hurt.healing == Healing::Dressed
+    });
+    if person.marks.bandage <= 0.0 && dressed.is_none() {
         return;
     }
     let half = half_width(person);
@@ -91,8 +95,8 @@ pub(super) fn draw_bandage(svg: &mut Svg, head: Node, person: &Person) {
         l + 1.0
     );
     // A short tail of the knot hangs beside the head, on the side away from the parting.
-    let x = 200.0 + person.part_side * (half - 10.0);
-    let out = person.part_side;
+    let out = dressed.map_or(person.part_side, |hurt| hurt.side.signum());
+    let x = 200.0 + out * (half - 10.0);
     let tails = format!(
         "M{x} 224 l{} 14 l{} 62 l{} 4 l{} -48 Z",
         out * 34.0,
