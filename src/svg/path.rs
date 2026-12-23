@@ -231,8 +231,8 @@ fn turns(p: [f64; 4]) -> [Option<f64>; 2] {
     ]
 }
 
-/// The runs of a path with its curves as short chords.
-pub(super) fn lines(d: &str) -> Vec<Line> {
+/// The runs of a path with its curves as chords, short enough for a picture with `scale` pixels to a unit.
+pub(super) fn lines(d: &str, scale: f64) -> Vec<Line> {
     let mut out: Vec<Line> = Vec::new();
     let mut at = [0.0; 2];
     for segment in segments(d) {
@@ -263,7 +263,7 @@ pub(super) fn lines(d: &str) -> Vec<Line> {
                     .windows(2)
                     .map(|p| (p[1][0] - p[0][0]).hypot(p[1][1] - p[0][1]))
                     .sum();
-                let steps = (length.sqrt() * 1.5).ceil().clamp(2.0, 32.0) as u32;
+                let steps = ((length * scale).sqrt() * 1.7).ceil().clamp(2.0, 32.0) as u32;
                 for i in 1..=steps {
                     let t = f64::from(i) / f64::from(steps);
                     run.points

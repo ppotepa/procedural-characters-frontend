@@ -9,8 +9,10 @@ use super::dom::{Node, Svg};
 use super::path;
 use ink::Ink;
 pub(super) use shape::Line;
-use shape::{align, cover, extent, stroke, Matrix, Pen, Point};
+use shape::{align, cover, extent, reach, stroke, Matrix, Pen, Point};
+use std::cell::RefCell;
 use std::collections::BTreeMap;
+use std::rc::Rc;
 
 /// The part of the drawing to show, in portrait units, and the size of the picture in pixels.
 /// The whole drawing is 670 units square from (-135, 20); the face lies around (200, 300).
@@ -39,6 +41,18 @@ struct Tree<'a> {
     svg: &'a Svg,
     ids: BTreeMap<&'a str, Node>,
     size: [usize; 2],
+    /// Pixels to a portrait unit.
+    scale: f64,
+    /// Clips already worked out, with the placing they were asked for.
+    clips: RefCell<Vec<Clip>>,
+}
+
+type Clip = (Node, Matrix, Rc<Vec<f32>>);
+
+/// What a shape covers: the pixels it may touch, and the share of every pixel of the picture.
+struct Area {
+    reach: [usize; 4],
+    share: Vec<f32>,
 }
 
 /// Attributes that children take over from their group.
@@ -70,6 +84,7 @@ fn number(text: Option<&str>, other: f64) -> f64 {
 /// Paint the tree: straight RGBA, row by row.
 pub fn paint(svg: &Svg, view: &View) -> Vec<u8> {
     let root = svg.root();
+    let scale = view.size[0] as f64 / view.width;
     let tree = Tree {
         svg,
         ids: svg
@@ -78,8 +93,9 @@ pub fn paint(svg: &Svg, view: &View) -> Vec<u8> {
             .filter_map(|n| Some((svg.get(n, "id")?, n)))
             .collect(),
         size: view.size,
+        scale,
+        clips: RefCell::default(),
     };
-    let scale = view.size[0] as f64 / view.width;
     let state = State {
         fill: "#000",
         stroke: "none",
@@ -115,10 +131,10 @@ pub fn paint(svg: &Svg, view: &View) -> Vec<u8> {
         .collect()
 }
 
-fn multiply(into: &mut Option<Vec<f32>>, by: Vec<f32>) {
+fn multiply(into: &mut Option<Vec<f32>>, by: &[f32]) {
     match into {
         Some(cover) => cover.iter_mut().zip(by).for_each(|(a, b)| *a *= b),
-        None => *into = Some(by),
+        None => *into = Some(by.to_vec()),
     }
 }
 
@@ -158,7 +174,7 @@ impl<'a> Tree<'a> {
             }]
         };
         match self.svg.tag(node) {
-            "path" => path::lines(self.svg.get(node, "d").unwrap_or_default()),
+            "path" => path::lines(self.svg.get(node, "d").unwrap_or_default(), self.scale),
             "circle" => ring(at("cx"), at("cy"), at("r"), at("r")),
             "ellipse" => ring(at("cx"), at("cy"), at("rx"), at("ry")),
             "rect" => {
@@ -187,15 +203,22 @@ impl<'a> Tree<'a> {
         }
     }
 
-    fn fill_cover(&self, lines: &[Line], place: Matrix) -> Vec<f32> {
+    fn fill_cover(&self, lines: &[Line], place: Matrix) -> Area {
         let placed: Vec<Vec<Point>> = lines
             .iter()
             .map(|l| l.points.iter().map(|p| place.apply(*p)).collect())
             .collect();
-        cover(placed.iter().map(Vec::as_slice), self.size)
+        self.area(&placed)
     }
 
-    fn stroke_cover(&self, lines: &[Line], state: &State) -> Vec<f32> {
+    fn area(&self, pieces: &[Vec<Point>]) -> Area {
+        Area {
+            reach: reach(pieces.iter().flatten(), self.size),
+            share: cover(pieces.iter().map(Vec::as_slice), self.size),
+        }
+    }
+
+    fn stroke_cover(&self, lines: &[Line], state: &State) -> Area {
         let dash: Vec<f64> = state
             .dash
             .split([' ', ','])
@@ -212,18 +235,28 @@ impl<'a> Tree<'a> {
             *point = state.place.apply(*point);
         }
         align(&mut pieces);
-        cover(pieces.iter().map(Vec::as_slice), self.size)
+        self.area(&pieces)
     }
 
     /// What a clip path leaves visible, in the units of the element that asks for it.
-    fn clip(&self, clip: Node, place: Matrix) -> Vec<f32> {
+    fn clip(&self, clip: Node, place: Matrix) -> Rc<Vec<f32>> {
+        let known = |c: &&Clip| c.0 == clip && c.1 == place;
+        if let Some((_, _, cover)) = self.clips.borrow().iter().find(known) {
+            return cover.clone();
+        }
+        let cover = Rc::new(self.work_out_clip(clip, place));
+        self.clips.borrow_mut().push((clip, place, cover.clone()));
+        cover
+    }
+
+    fn work_out_clip(&self, clip: Node, place: Matrix) -> Vec<f32> {
         let mut out = vec![0.0; self.size[0] * self.size[1]];
         for &child in self.svg.children(clip) {
             self.clip_shape(child, place, &mut out);
         }
         if let Some(outer) = self.named(self.svg.get(clip, "clip-path")) {
             let outer = self.clip(outer, place);
-            out.iter_mut().zip(outer).for_each(|(a, b)| *a *= b);
+            out.iter_mut().zip(outer.iter()).for_each(|(a, b)| *a *= b);
         }
         out
     }
@@ -242,11 +275,11 @@ impl<'a> Tree<'a> {
                 self.clip_shape(target, place, &mut own);
             }
         } else {
-            own = self.fill_cover(&self.outline(node), place);
+            own = self.fill_cover(&self.outline(node), place).share;
         }
         if let Some(clip) = self.named(svg.get(node, "clip-path")) {
             let clip = self.clip(clip, place);
-            own.iter_mut().zip(clip).for_each(|(a, b)| *a *= b);
+            own.iter_mut().zip(clip.iter()).for_each(|(a, b)| *a *= b);
         }
         out.iter_mut().zip(own).for_each(|(a, b)| *a = a.max(b));
     }
@@ -272,7 +305,7 @@ impl<'a> Tree<'a> {
                 points,
                 closed: true,
             };
-            self.fill_cover(&[frame], state.place)
+            self.fill_cover(&[frame], state.place).share
         });
         for &child in self.svg.children(mask) {
             self.draw(child, state, bounds.as_deref(), &mut layer);
@@ -294,14 +327,23 @@ impl<'a> Tree<'a> {
         if hidden || opacity == 0.0 || svg.get(node, "display") == Some("none") {
             return;
         }
-        let state = self.inherit(node, state);
+        let mut state = self.inherit(node, state);
+        // A shape with one paint needs no layer of its own to be see-through.
+        let mut opacity = opacity;
+        if !matches!(tag, "g" | "use" | "image") && (state.fill == "none" || state.stroke == "none")
+        {
+            state.fill_opacity *= opacity;
+            state.stroke_opacity *= opacity;
+            opacity = 1.0;
+        }
+        let state = state;
         let mut cover = clip.map(<[f32]>::to_vec);
         if let Some(own) = self.named(svg.get(node, "clip-path")) {
-            multiply(&mut cover, self.clip(own, state.place));
+            multiply(&mut cover, &self.clip(own, state.place));
         }
         let mask = self.named(svg.get(node, "mask"));
         if let Some(mask) = mask {
-            multiply(&mut cover, self.mask(mask, state));
+            multiply(&mut cover, &self.mask(mask, state));
         }
         let children = |layer: &mut Layer, cover: Option<&[f32]>| match tag {
             "g" => {
@@ -349,13 +391,17 @@ impl<'a> Tree<'a> {
         }
     }
 
-    fn pour(&self, ink: &Ink, opacity: f32, area: &[f32], clip: Option<&[f32]>, layer: &mut Layer) {
-        for (i, (under, area)) in layer.iter_mut().zip(area).enumerate() {
-            let part = area.min(1.0) * opacity * clip.map_or(1.0, |c| c[i]);
-            if part > 0.0 {
-                let (color, own) = ink.at(i % self.size[0], i / self.size[0]);
-                let a = part * own;
-                lay(under, [color[0] * a, color[1] * a, color[2] * a, a]);
+    fn pour(&self, ink: &Ink, opacity: f32, area: &Area, clip: Option<&[f32]>, layer: &mut Layer) {
+        let [left, top, right, bottom] = area.reach;
+        for y in top..bottom {
+            for x in left..right {
+                let i = y * self.size[0] + x;
+                let part = area.share[i].min(1.0) * opacity * clip.map_or(1.0, |c| c[i]);
+                if part > 0.0 {
+                    let (color, own) = ink.at(x, y);
+                    let a = part * own;
+                    lay(&mut layer[i], [color[0] * a, color[1] * a, color[2] * a, a]);
+                }
             }
         }
     }

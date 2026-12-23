@@ -3,7 +3,7 @@
 pub type Point = [f64; 2];
 
 /// `x' = a x + c y + e`, `y' = b x + d y + f`, as SVG writes it.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Matrix(pub [f64; 6]);
 
 impl Matrix {
@@ -246,6 +246,24 @@ pub fn align(pieces: &mut [Vec<Point>]) {
 
 /// Lines sampled inside every row of pixels.
 const ROWS: usize = 8;
+
+/// The pixels a shape may touch, as `[left, top, right, bottom]` with the last two outside.
+pub fn reach<'a>(points: impl Iterator<Item = &'a Point>, size: [usize; 2]) -> [usize; 4] {
+    let (mut low, mut high) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
+    for p in points {
+        for k in 0..2 {
+            low[k] = low[k].min(p[k]);
+            high[k] = high[k].max(p[k]);
+        }
+    }
+    let hold = |v: f64, k: usize| v.clamp(0.0, size[k] as f64) as usize;
+    [
+        hold(low[0].floor(), 0),
+        hold(low[1].floor(), 1),
+        hold(high[0].ceil(), 0),
+        hold(high[1].ceil(), 1),
+    ]
+}
 
 /// The share of every pixel that the closed polygons cover (non-zero rule).
 pub fn cover<'a>(
