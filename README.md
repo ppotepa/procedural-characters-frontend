@@ -1,4 +1,4 @@
-# procedural-characters-rust
+# procedural-characters-frontend
 
 Seeded people in Rust: one description drawn as a layered vector portrait (2D) and as a mesh (3D), posed by the same
 speech, emotion and idle motion. No dependencies, no browser, no Node. It is translated from the JavaScript studio
