@@ -1,4 +1,5 @@
 //! A small SVG tree: enough of a document to build a portrait once and move its parts for every pose.
+use crate::atlas::encode_png;
 use std::fmt::{Display, Write};
 
 /// A handle to an element of one [`Svg`].
@@ -11,6 +12,26 @@ struct Element {
     attrs: Vec<(&'static str, String)>,
     children: Vec<Node>,
     parent: Option<Node>,
+    /// Side and RGBA pixels of a square `image`.
+    picture: Option<(usize, Vec<u8>)>,
+}
+
+fn base64(bytes: &[u8]) -> String {
+    const DIGITS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let mut group = [0; 3];
+        group[..chunk.len()].copy_from_slice(chunk);
+        let value = u32::from_be_bytes([0, group[0], group[1], group[2]]);
+        for i in 0..4 {
+            if i <= chunk.len() {
+                out.push(char::from(DIGITS[(value >> (18 - 6 * i) & 63) as usize]));
+            } else {
+                out.push('=');
+            }
+        }
+    }
+    out
 }
 
 /// Attribute values of a new element, in writing order.
@@ -44,6 +65,7 @@ impl Svg {
             attrs,
             children: Vec::new(),
             parent: None,
+            picture: None,
         });
         Node(self.elements.len() - 1)
     }
@@ -77,6 +99,16 @@ impl Svg {
     /// Write an opacity, held between 0 and 1.
     pub fn opacity(&mut self, node: Node, value: f64) {
         self.set(node, "opacity", value.clamp(0.0, 1.0));
+    }
+
+    /// Give an `image` its pixels: straight RGBA, `side` pixels square.
+    pub fn set_picture(&mut self, node: Node, side: usize, rgba: Vec<u8>) {
+        self.elements[node.0].picture = Some((side, rgba));
+    }
+
+    pub fn picture(&self, node: Node) -> Option<(usize, &[u8])> {
+        let (side, rgba) = self.elements[node.0].picture.as_ref()?;
+        Some((*side, rgba))
     }
 
     pub fn get(&self, node: Node, name: &str) -> Option<&str> {
@@ -257,6 +289,10 @@ impl Svg {
                 }
             }
             out.push('"');
+        }
+        if let Some((side, rgba)) = &element.picture {
+            let png = base64(&encode_png(*side, *side, rgba));
+            let _ = write!(out, " href=\"data:image/png;base64,{png}\"");
         }
         if element.children.is_empty() {
             out.push_str("/>");

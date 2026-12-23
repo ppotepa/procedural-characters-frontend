@@ -1,0 +1,7 @@
+* text=auto eol=lf
+*.LICENSE -text
+*.rgba binary
+*.wasm binary
+fixtures/color-palettes.bin binary
+rust/blue-ranks.bin binary
+fixtures/idle-sampler.bin binary

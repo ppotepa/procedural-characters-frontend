@@ -200,7 +200,7 @@ fn matches_javascript_context_and_reaction_envelopes() {
         close: 85.0,
         mask: 45.0,
     };
-    for line in include_str!("../../fixtures/emotion.tsv").lines() {
+    for line in include_str!("../fixtures/emotion.tsv").lines() {
         let mut fields = line.split(char::from(9));
         let mood = fields.next().unwrap();
         let reaction = fields.next().unwrap();

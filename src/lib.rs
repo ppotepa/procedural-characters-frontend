@@ -826,9 +826,9 @@ mod wasm {
 
 #[test]
 fn npc14() {
-    let mut tile = *include_bytes!("../../fixtures/lcd96/input.rgba");
+    let mut tile = *include_bytes!("../fixtures/lcd96/input.rgba");
     lcd_bayer(&mut tile, 96, 72).unwrap();
-    let expected = include_bytes!("../../fixtures/lcd96/expected.rgba");
+    let expected = include_bytes!("../fixtures/lcd96/expected.rgba");
     assert_eq!(tile.iter().zip(expected).position(|(a, b)| a != b), None);
 }
 

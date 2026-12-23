@@ -231,7 +231,7 @@ fn matches_javascript_polish_english_and_typing() {
         repeat: true,
         muted: false,
     };
-    for line in include_str!("../../fixtures/articulation.tsv").lines() {
+    for line in include_str!("../fixtures/articulation.tsv").lines() {
         let mut fields = line.split('\t');
         let kind = fields.next().unwrap();
         let data: Vec<f64> = fields.map(|s| s.parse().unwrap()).collect();

@@ -1,10 +1,13 @@
-//! Path data: reading it, its bounding box, and points along its length.
+//! Path data: reading it, its bounding box, its lines, and points along its length.
+use super::raster::Line;
 
 #[derive(Clone, Copy, Debug)]
 enum Segment {
     Move([f64; 2]),
     Line([f64; 2]),
     Cubic([f64; 2], [f64; 2], [f64; 2]),
+    /// Back to the start of the run.
+    Close([f64; 2]),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -90,7 +93,7 @@ fn segments(d: &str) -> Vec<Segment> {
         let relative = letter.is_ascii_lowercase();
         let mut command = letter.to_ascii_uppercase();
         if command == b'Z' {
-            out.push(Segment::Line(start));
+            out.push(Segment::Close(start));
             at = start;
             (cubic_handle, quad_handle) = (None, None);
             continue;
@@ -228,6 +231,55 @@ fn turns(p: [f64; 4]) -> [Option<f64>; 2] {
     ]
 }
 
+/// The runs of a path with its curves as short chords.
+pub(super) fn lines(d: &str) -> Vec<Line> {
+    let mut out: Vec<Line> = Vec::new();
+    let mut at = [0.0; 2];
+    for segment in segments(d) {
+        if let Segment::Move(p) = segment {
+            out.push(Line {
+                points: vec![p],
+                closed: false,
+            });
+            at = p;
+            continue;
+        }
+        // Drawing on after a close starts a new run where the last one began.
+        if out.last().is_none_or(|l| l.closed) {
+            out.push(Line {
+                points: vec![at],
+                closed: false,
+            });
+        }
+        let run = out.last_mut().expect("a run was just made");
+        match segment {
+            Segment::Move(p) | Segment::Line(p) => {
+                run.points.push(p);
+                at = p;
+            }
+            Segment::Cubic(a, b, end) => {
+                let polygon = [at, a, b, end];
+                let length: f64 = polygon
+                    .windows(2)
+                    .map(|p| (p[1][0] - p[0][0]).hypot(p[1][1] - p[0][1]))
+                    .sum();
+                let steps = (length.sqrt() * 1.5).ceil().clamp(2.0, 32.0) as u32;
+                for i in 1..=steps {
+                    let t = f64::from(i) / f64::from(steps);
+                    run.points
+                        .push([0, 1].map(|k| cubic([at[k], a[k], b[k], end[k]], t)));
+                }
+                at = end;
+            }
+            Segment::Close(p) => {
+                run.closed = true;
+                at = p;
+            }
+        }
+    }
+    out
+}
+
 /// The box around the fill of one or more paths, without their strokes. None when there is nothing in them.
 pub fn bounds<'a>(paths: impl IntoIterator<Item = &'a str>) -> Option<Bounds> {
     let (mut low, mut high) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
@@ -239,7 +291,7 @@ pub fn bounds<'a>(paths: impl IntoIterator<Item = &'a str>) -> Option<Bounds> {
         let mut at = [0.0; 2];
         for segment in segments(d) {
             let end = match segment {
-                Segment::Move(p) | Segment::Line(p) => p,
+                Segment::Move(p) | Segment::Line(p) | Segment::Close(p) => p,
                 Segment::Cubic(a, b, end) => {
                     for axis in 0..2 {
                         let p = [at[axis], a[axis], b[axis], end[axis]];
@@ -278,7 +330,7 @@ pub fn points_along(d: &str, count: usize) -> Vec<[f64; 2]> {
         };
         match segment {
             Segment::Move(p) => step(p, false),
-            Segment::Line(p) => step(p, true),
+            Segment::Line(p) | Segment::Close(p) => step(p, true),
             Segment::Cubic(a, b, end) => {
                 let from = walked.last().map_or([0.0; 2], |w| w.0);
                 for i in 1..=64 {

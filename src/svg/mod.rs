@@ -22,6 +22,7 @@ mod materials;
 mod paint;
 pub mod path;
 mod radiance;
+pub mod raster;
 mod relief;
 mod rig;
 mod shading;
@@ -30,6 +31,7 @@ pub mod style;
 #[cfg(test)]
 mod tests;
 
+pub use raster::View;
 pub use rig::{render, Options, Portrait};
 pub use style::{EyeShape, Light, Relief, Style};
 

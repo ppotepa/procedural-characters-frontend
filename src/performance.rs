@@ -295,7 +295,7 @@ fn composed_performance_matches_javascript() {
     };
     let speech = phrase_timeline("Mamo, bądź tu.", false, Language::Polish);
     let typing = phrase_timeline("Mamo, bądź tu.", true, Language::Polish);
-    for line in include_str!("../../fixtures/performance.tsv").lines() {
+    for line in include_str!("../fixtures/performance.tsv").lines() {
         let mut fields = line.split(char::from(9));
         let mode = fields.next().unwrap();
         let i = fields.next().unwrap().parse::<usize>().unwrap();

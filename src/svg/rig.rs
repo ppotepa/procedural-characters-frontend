@@ -561,6 +561,13 @@ impl Portrait {
     }
 }
 
+impl Portrait {
+    /// Paint the portrait as it stands: straight RGBA, see-through around the person.
+    pub fn paint(&self, view: &super::View) -> Vec<u8> {
+        super::raster::paint(&self.svg, view)
+    }
+}
+
 impl std::fmt::Display for Portrait {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         self.svg.fmt(f)

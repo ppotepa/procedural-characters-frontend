@@ -3,7 +3,6 @@ use super::dom::{Node, Svg};
 use super::height::{build_height, HeightInput};
 use super::radiance::{shade_height, ShadeInput};
 use super::style::{Light, Relief, Style};
-use crate::atlas::encode_png;
 use crate::character::{Person, Pose};
 
 const SIZE: usize = 128;
@@ -49,24 +48,6 @@ fn quantised(pose: &Pose, blink: f64) -> Pose {
         corner_right: step(pose.corner_right, 8.0),
         ..Pose::default()
     }
-}
-
-fn base64(bytes: &[u8]) -> String {
-    const DIGITS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
-    for chunk in bytes.chunks(3) {
-        let mut group = [0; 3];
-        group[..chunk.len()].copy_from_slice(chunk);
-        let value = u32::from_be_bytes([0, group[0], group[1], group[2]]);
-        for i in 0..4 {
-            if i <= chunk.len() {
-                out.push(char::from(DIGITS[(value >> (18 - 6 * i) & 63) as usize]));
-            } else {
-                out.push('=');
-            }
-        }
-    }
-    out
 }
 
 impl ReliefSkin {
@@ -158,12 +139,7 @@ impl ReliefSkin {
                 },
                 &mut pixels,
             );
-            let png = encode_png(SIZE, SIZE, &pixels);
-            svg.set(
-                self.image,
-                "href",
-                format_args!("data:image/png;base64,{}", base64(&png)),
-            );
+            svg.set_picture(self.image, SIZE, pixels);
             self.last = frame;
         }
         if svg.parent(self.image).is_none() {

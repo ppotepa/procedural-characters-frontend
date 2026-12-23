@@ -219,7 +219,7 @@ impl IdleSampler {
 
 #[test]
 fn matches_javascript_idle_across_cycles_and_accent_windows() {
-    let bytes = include_bytes!("../../fixtures/idle-sampler.bin");
+    let bytes = include_bytes!("../fixtures/idle-sampler.bin");
     let mut last_phase = f64::NAN;
     let mut sampler = None;
     for row in bytes.as_chunks::<104>().0 {

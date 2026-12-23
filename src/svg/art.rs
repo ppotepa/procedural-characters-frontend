@@ -1,4 +1,4 @@
-//! Outlines taken from faces.js by ZenGM (Apache 2.0, see `studio/facesjs.LICENSE`): heads, eyebrows and base hair.
+//! Outlines taken from faces.js by ZenGM (Apache 2.0, see `LICENSE-facesjs`): heads, eyebrows and base hair.
 //! Coordinates are those of its 400 by 600 sheet; eyebrows are placed by their boxes.
 
 pub const HEAD_NARROW: &str =

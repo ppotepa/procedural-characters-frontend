@@ -150,7 +150,7 @@ impl ColorPalette {
 
 #[test]
 fn matches_js_color_palettes() {
-    let mut reference = include_bytes!("../../fixtures/color-palettes.bin").as_slice();
+    let mut reference = include_bytes!("../fixtures/color-palettes.bin").as_slice();
     while !reference.is_empty() {
         let count = usize::from(reference[0]);
         let restrict = reference[1] != 0;

@@ -341,7 +341,7 @@ fn matches_javascript_complete_scene() {
     };
     let sampler = SceneSampler::new(identity, 3).unwrap();
     let mut scene = None;
-    for line in include_str!("../../fixtures/scenes.tsv").lines() {
+    for line in include_str!("../fixtures/scenes.tsv").lines() {
         let fields: Vec<_> = line.split(char::from(9)).collect();
         if fields[0] == "scene" {
             let item = Scene::new(SceneSettings {

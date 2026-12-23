@@ -225,7 +225,7 @@ fn atlas_retains_nominal_interval_and_transparent_unused_cell() {
 #[test]
 fn plans_match_javascript_at_fractional_rates_and_limits() {
     let mut cells = Vec::new().into_iter();
-    for line in include_str!("../../fixtures/atlas.tsv").lines() {
+    for line in include_str!("../fixtures/atlas.tsv").lines() {
         let mut fields = line.split(char::from(9));
         let kind = fields.next().unwrap();
         let data: Vec<_> = fields.map(|s| s.parse::<f64>().unwrap()).collect();

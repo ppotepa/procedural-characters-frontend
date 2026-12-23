@@ -220,7 +220,7 @@ fn matches_javascript_timeline_and_captions() {
     }
     let mut timeline: Option<PhraseTimeline> = None;
     let mut index = 0;
-    for line in include_str!("../../fixtures/speech.tsv").lines() {
+    for line in include_str!("../fixtures/speech.tsv").lines() {
         let fields: Vec<_> = line.split(char::from(9)).collect();
         if fields[0] == "timeline" {
             if let Some(previous) = &timeline {
