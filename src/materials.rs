@@ -34,6 +34,8 @@ pub struct FaceDetail {
 #[derive(Clone, Copy)]
 pub struct Lighting {
     pub fill: f32,
+    /// The lines of an old face, 0 to 1: across the forehead, under the eyes, from the nose to the mouth.
+    pub creases: f32,
     pub clay: bool,
     pub outfit: Outfit,
     pub hat: Hat,
@@ -44,6 +46,7 @@ impl Default for Lighting {
     fn default() -> Self {
         Self {
             fill: 0.43,
+            creases: 0.0,
             clay: false,
             outfit: Outfit::Plain,
             hat: Hat::Plain,
@@ -97,6 +100,28 @@ fn noise([x, y]: [f32; 2]) -> f32 {
         mix(hash([a, b + 1.0]), hash([a + 1.0, b + 1.0]), t),
         u,
     ) - 0.5
+}
+
+/// How deep a line of age is at a point of the face, 0 to 1.
+fn age_lines(face: &FaceDetail, x: f32, y: f32) -> f32 {
+    let line = |distance: f32, width: f32| (-(distance / width).powi(2)).exp();
+    let [ex, ey] = face.eyes[usize::from(x >= 200.0)];
+    let [nx, ny, nw, _] = face.nose;
+    let aside = (x - 200.0).abs();
+    let forehead = (0..3)
+        .map(|k| {
+            let level = ey - 60.0 - 15.0 * k as f32 - 3.0 * (aside / 24.0).cos();
+            line(y - level, 2.6)
+        })
+        .fold(0.0, f32::max)
+        * (1.0 - smoothstep(38.0, 68.0, aside));
+    let along = (y - ny) / 56.0;
+    let fold = line((x - nx).abs() - 25.0 * nw - 19.0 * along, 3.4)
+        * smoothstep(-0.05, 0.12, along)
+        * (1.0 - smoothstep(0.85, 1.05, along));
+    let bag = line(y - (ey + 25.0 - ((x - ex) / 9.0).powi(2)), 2.6)
+        * (1.0 - smoothstep(15.0, 25.0, (x - ex).abs()));
+    0.62 * fold.max(0.85 * forehead).max(0.7 * bag)
 }
 
 fn beard_coverage(
@@ -179,6 +204,7 @@ pub(crate) fn shade(
     } = surface;
     let Lighting {
         fill,
+        creases,
         clay,
         outfit,
         hat,
@@ -250,6 +276,10 @@ pub(crate) fn shade(
                     });
                     albedo =
                         std::array::from_fn(|i| albedo[i] * (1.0 - 0.24 * socket) * pigment[i]);
+                    if creases > 0.0 && part == 1 {
+                        let line = creases * age_lines(&face, x, y) * front;
+                        albedo = albedo.map(|v| v * (1.0 - line));
+                    }
                     if face.freckles && flush > 0.05 {
                         let uv = [x / 7.0, y / 7.0];
                         let cell = uv.map(f32::floor);
@@ -433,6 +463,23 @@ fn material_shading_respects_shadow_and_fabric_trim() {
         &pigments,
     );
     assert!(shadow[0] < lit[0] && stripe[0] > lit[0]);
+}
+
+#[test]
+fn an_old_face_is_lined_from_the_nose_to_the_mouth() {
+    let face = FaceDetail {
+        eyes: [[165.0, 320.0], [235.0, 320.0]],
+        nose: [200.0, 370.0, 1.0, 1.0],
+        freckles: false,
+        seed: 0.0,
+        eye_guides: None,
+        beard: None,
+    };
+    let (fold, cheek) = (
+        age_lines(&face, 234.5, 398.0),
+        age_lines(&face, 260.0, 398.0),
+    );
+    assert!(fold > 0.5 && cheek < 0.05, "{fold} {cheek}");
 }
 
 #[test]

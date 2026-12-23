@@ -548,13 +548,17 @@ impl Portrait {
         let depth = |value: f64| style.creases * (value / 100.0).clamp(0.0, 0.8);
         let c = &self.creases;
         for (node, value) in [
-            (c.forehead, pose.brow),
+            (c.forehead, pose.brow.max(style.age * 70.0)),
             (c.frown, -pose.worry - pose.brow.min(0.0) * 0.6),
             (
                 c.squint,
-                pose.cheek * 0.7 + (-pose.lids).max(0.0) * 0.4 + blink * 24.0,
+                (pose.cheek * 0.7 + (-pose.lids).max(0.0) * 0.4 + blink * 24.0)
+                    .max(style.age * 60.0),
             ),
-            (c.folds, pose.smile * 0.72 + pose.cheek * 0.24),
+            (
+                c.folds,
+                (pose.smile * 0.72 + pose.cheek * 0.24).max(style.age * 80.0),
+            ),
         ] {
             svg.set(node, "opacity", depth(value));
         }
