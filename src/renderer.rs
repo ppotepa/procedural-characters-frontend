@@ -164,7 +164,7 @@ impl Canvas {
         }
     }
 
-    fn window(window: &crate::svg::View, samples: usize, view: &View) -> Self {
+    fn window(window: &crate::window::View, samples: usize, view: &View) -> Self {
         let size = window.size.map(|n| n * samples);
         let distance = view.distance.clamp(1200.0, 4200.0);
         let width = window.width as f32;
@@ -246,7 +246,7 @@ pub fn render_record(
 /// A window of the picture in straight RGBA with soft edges: the same window as of the vector portrait.
 pub fn render_window(
     record: &Geometry,
-    window: &crate::svg::View,
+    window: &crate::window::View,
     view: View,
 ) -> Result<Vec<u8>, &'static str> {
     const SAMPLES: usize = 2;

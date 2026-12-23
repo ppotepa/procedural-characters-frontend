@@ -159,6 +159,8 @@ fn outfit_name(outfit: Outfit) -> &'static str {
         Outfit::Polo => "polo",
         Outfit::Sweater => "sweater",
         Outfit::Denim => "denim",
+        // `stand_in` lets none of the others come here.
+        _ => "plain",
     }
 }
 
@@ -189,6 +191,8 @@ fn add_outfit(svg: &mut Svg, shirt: Node, person: &Person, bust: &Bust, id: &str
         Outfit::Polo => polo(svg, &at, person, bust),
         Outfit::Sweater => sweater(svg, &at, person, bust),
         Outfit::Denim => denim(svg, &at, person, bust),
+        // `stand_in` lets none of the others come here.
+        _ => {}
     }
 }
 

@@ -62,6 +62,8 @@ fn shape(hat: Hat) -> Shape {
             brim: Brim::Front, brim_x: 8.0, brim_z: 57.0, brim_y: 222.0, pitch: 7.0, ..PLAIN },
         Hat::Fedora => Shape { top: 47.0, base: 173.0, rx: 151.0, rz: 155.0, round: 0.82, band: 32.0, front_drop: 4.0,
             brim: Brim::Full, brim_x: 50.0, brim_z: 64.0, brim_y: 211.0, pitch: 3.0, sag: -13.0, ..PLAIN },
+        // `stand_in` lets none of the others come here.
+        _ => PLAIN,
     }
 }
 
@@ -73,6 +75,8 @@ pub(super) fn hair_cuff(hat: Hat) -> f64 {
         Hat::Beret | Hat::FlatCap => 205.0,
         Hat::Bucket => 183.0,
         Hat::Fedora => 202.0,
+        // `stand_in` lets none of the others come here.
+        _ => 203.0,
     }
 }
 
@@ -149,7 +153,8 @@ impl Fit {
             Hat::Beanie => {
                 extra = bell * (2.5 * (16.0 * a).sin() + 3.0 * (4.0 * a + 5.0 * v).sin());
             }
-            Hat::Bucket => {}
+            // `stand_in` lets none of the others come here.
+            _ => {}
         }
         [
             self.center_x + beret_offset + (shape.rx * radial + extra) * sin,

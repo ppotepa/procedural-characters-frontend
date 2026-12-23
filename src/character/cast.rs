@@ -1,7 +1,7 @@
 //! The four authored actors and a balanced gallery of twenty people mixed from them.
 use super::{
-    random_source, Beard, Build, Color, Cut, Eyebrow, Face, Gender, Glasses, Hat, Head, Nose,
-    Outfit, Person, Stature, Traits,
+    random_source, Beard, Build, Color, Cut, Eyebrow, Face, Gender, Glasses, Hat, Head, Marks,
+    Nose, Outfit, Person, Shape, Stature, Traits, Wear,
 };
 use crate::animation::Stream;
 
@@ -69,6 +69,7 @@ fn face(
             flip: false,
         },
         freckles,
+        shape: Shape::default(),
     }
 }
 
@@ -100,6 +101,10 @@ fn actor(
         hat_color: None,
         top: Color::hex(top),
         accent: Color::hex(0xc6b79f),
+        wear: Wear::default(),
+        marks: Marks::default(),
+        years: 30.0,
+        family: None,
     };
     Person::new(name, index, traits).expect("an authored actor has a key")
 }
@@ -281,6 +286,10 @@ pub fn gallery(seed: &str) -> Result<Vec<Person>, &'static str> {
                 hat_color: Some(Color::hex(pick(&CLOTHES, hat_color).0)),
                 top: Color::hex(worn.0),
                 accent: Color::hex(worn.1),
+                wear: Wear::default(),
+                marks: Marks::default(),
+                years: 30.0,
+                family: None,
             };
             Person::new(&format!("{seed}/{index}"), index, traits)
         })

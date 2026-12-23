@@ -75,7 +75,7 @@ struct Scalp<'a> {
 
 impl Scalp<'_> {
     fn tied(&self) -> bool {
-        matches!(self.cut, Cut::Ponytail | Cut::Bun)
+        self.cut.is_tied()
     }
 
     fn edge(&self, a: f64) -> f64 {
@@ -175,7 +175,7 @@ pub(super) fn add_hair(mesh: &mut Mesh, head: &Head, person: &Person, under_hat:
     let mut rand = move || random.next();
     let cut = person.cut;
     let (curls, buzz) = (cut == Cut::Curls, cut == Cut::Buzz);
-    let tied = matches!(cut, Cut::Ponytail | Cut::Bun);
+    let tied = cut.is_tied();
     let hanging = matches!(cut, Cut::Bob | Cut::Long | Cut::Waves);
     let hat = under_hat.then(|| person.hat.unwrap_or(Hat::Cap));
     let start = hat.map_or(95.0, hair_cuff);
@@ -199,7 +199,9 @@ pub(super) fn add_hair(mesh: &mut Mesh, head: &Head, person: &Person, under_hat:
             Cut::Bob => 19.0,
             Cut::Long => 16.0,
             Cut::Bun => 11.0,
-            Cut::Ponytail => 12.0,
+            Cut::Ponytail | Cut::Braid | Cut::TwinBraids => 12.0,
+            // `stand_in` lets none of the others come here.
+            _ => 12.0,
         };
     let front_y = if tied {
         200.0
@@ -288,6 +290,12 @@ pub(super) fn add_hair(mesh: &mut Mesh, head: &Head, person: &Person, under_hat:
     }
     if cut == Cut::Ponytail {
         add_ponytail(mesh, &scalp, &mut rand);
+    }
+    if matches!(cut, Cut::Braid | Cut::TwinBraids) {
+        add_plait(mesh, &scalp, sign);
+    }
+    if cut == Cut::TwinBraids {
+        add_plait(mesh, &scalp, -sign);
     }
 }
 
@@ -553,6 +561,46 @@ fn add_bun(mesh: &mut Mesh, scalp: &Scalp, rand: &mut impl FnMut() -> f64) {
                 mix(root[0], cx + arc * angle.cos(), h),
                 mix(root[1], cy + radius * 0.84 * phi.cos(), h),
                 mix(root[2], -91.0 + arc * 0.83 * angle.sin(), h),
+            ]
+        });
+    }
+}
+
+/// Three locks cross over one another down a line from the nape, round the neck and on to the chest.
+fn add_plait(mesh: &mut Mesh, scalp: &Scalp, side: f64) {
+    let start = scalp.root(PI - side * 0.75, 318.0);
+    let turns = 2.6;
+    // Down behind the ear, forward over the shoulder, then on the chest.
+    let line = [
+        start,
+        [200.0 + side * 150.0, 440.0, -10.0],
+        [200.0 + side * 200.0, 490.0, 235.0],
+        [200.0 + side * 116.0, 670.0, 238.0],
+    ];
+    let centre = |t: f64| -> [f64; 3] {
+        let s = 1.0 - t;
+        let weight = [s * s * s, 3.0 * s * s * t, 3.0 * s * t * t, t * t * t];
+        std::array::from_fn(|k| line.iter().zip(weight).map(|(p, w)| p[k] * w).sum())
+    };
+    for i in 0..3 {
+        let phase = TAU * f64::from(i) / 3.0;
+        let lock = Lock {
+            width: 23.0,
+            depth: 19.0,
+            weight: 0.35,
+            phase,
+            rows: 64,
+            cols: 10,
+        };
+        strand(mesh, lock, |t| {
+            let angle = TAU * turns * t + phase;
+            let [x, y, z] = centre(t);
+            // A figure of eight across the line: the lock that crosses in front goes over the other two.
+            let open = smooth(t / 0.12);
+            [
+                x + 22.0 * open * angle.sin(),
+                y,
+                z + 13.0 * open * (2.0 * angle).sin(),
             ]
         });
     }

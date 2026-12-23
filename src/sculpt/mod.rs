@@ -11,6 +11,7 @@ mod jaw;
 mod lips;
 mod mesh;
 mod skin;
+mod stand_in;
 
 use crate::character::{Beard, Hat, Person, Pose};
 use crate::geometry::{Aperture, Appearance, BeardGuide, EyeGuide, Geometry, Part};
@@ -52,7 +53,7 @@ pub fn sculpt(person: &Person, pose: &Pose, options: &SculptOptions) -> Geometry
     solid.record
 }
 
-/// The solid portrait of one person, the counterpart of [`crate::svg::Portrait`]: what does not move with the face is
+/// The solid portrait of one person, the counterpart of `svg::Portrait`: what does not move with the face is
 /// built once, and a pose builds the rest again.
 pub struct Sculpture {
     person: Person,
@@ -68,6 +69,9 @@ const FACE: usize = 2;
 
 impl Sculpture {
     pub fn new(person: &Person, options: &SculptOptions) -> Self {
+        let mut person = person.clone();
+        stand_in::stand_in(&mut person);
+        let person = &person;
         let mut body = Mesh::new(options.detail);
         bust::add_bust(&mut body, person);
         // Hair and accessories are fitted to the head at rest.
@@ -123,7 +127,7 @@ impl Sculpture {
 
     /// The pixels of a window of the picture, straight RGBA. A window shows what the same window of the vector
     /// portrait shows, as far as the two agree.
-    pub fn paint(&self, window: &crate::svg::View) -> Vec<u8> {
+    pub fn paint(&self, window: &crate::window::View) -> Vec<u8> {
         crate::renderer::render_window(&self.record, window, self.camera.with_pose(&self.pose))
             .expect("the camera and the window are finite")
     }
@@ -171,6 +175,8 @@ fn face(
                 Beard::Full => 1,
                 Beard::Goatee => 2,
                 Beard::Stubble => 3,
+                // `stand_in` lets none of the others come here.
+                _ => 1,
             },
             skin_columns,
             rest_y: rest_y as f32,
@@ -294,7 +300,7 @@ mod tests {
             detail: 0.35,
             ..SculptOptions::default()
         };
-        let window = crate::svg::View::whole(48);
+        let window = crate::window::View::whole(48);
         let mut solid = Sculpture::new(person, &options);
         let still = solid.paint(&window);
         let open = Pose {
@@ -308,6 +314,7 @@ mod tests {
         assert_eq!(solid.paint(&window), still);
     }
 
+    #[cfg(feature = "flat")]
     #[test]
     fn both_portraits_of_a_person_fill_the_same_place_in_a_window() {
         use crate::svg::{Options, Portrait, View};

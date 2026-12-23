@@ -283,5 +283,7 @@ fn add_outfit(mesh: &mut Mesh, outfit: Outfit, garment: &Garment, ring: Neckring
         }
         // Stripes are a fabric pattern of the material; a plain shirt has no pieces.
         Outfit::Stripes | Outfit::Plain(_) => {}
+        // `stand_in` lets none of the others come here.
+        _ => {}
     }
 }

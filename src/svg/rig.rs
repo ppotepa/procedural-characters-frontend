@@ -72,6 +72,7 @@ pub struct Portrait {
     style: Style,
     head: Node,
     hair_back: Node,
+    hair_fall: Node,
     /// Whether the hair behind the head swings; short hair and a knot do not.
     swings: bool,
     shirt: Node,
@@ -93,6 +94,7 @@ pub struct Portrait {
 fn fitted(source: &Person, options: &Options) -> Person {
     let a = &source.anatomy;
     let mut person = source.clone();
+    super::stand_in::stand_in(&mut person);
     person.identity = Identity {
         spacing: a.eye_half_span - 60.0,
         eye_y: a.eye_y * 1.25,
@@ -110,7 +112,7 @@ fn fitted(source: &Person, options: &Options) -> Person {
     }
     person.beard = options
         .beard
-        .unwrap_or(source.beard.filter(|_| options.hair));
+        .unwrap_or(person.beard.filter(|_| options.hair));
     person
 }
 
@@ -405,12 +407,14 @@ impl Portrait {
         if !options.hair {
             svg.set(base.hair, "display", "none");
             svg.set(base.hair_back, "display", "none");
+            svg.set(base.hair_fall, "display", "none");
         }
 
         let mut portrait = Self {
             style: Style::CLASSIC,
             head,
             hair_back: base.hair_back,
+            hair_fall: base.hair_fall,
             swings: matches!(
                 person.cut,
                 Cut::Long | Cut::Waves | Cut::Bob | Cut::Ponytail
@@ -499,6 +503,7 @@ impl Portrait {
             HEAD[1]
         );
         svg.set(self.head, "transform", &transform);
+        svg.set(self.hair_fall, "transform", &transform);
         let swing = if self.swings { pose.hair_swing[0] } else { 0.0 };
         if swing == 0.0 {
             svg.set(self.hair_back, "transform", &transform);

@@ -1,15 +1,21 @@
 //! Seeded people: identity, facial proportions, appearance and the sampled pose that both renderers consume.
+mod aging;
 mod anatomy;
 mod cast;
 mod color;
 mod face;
+mod marks;
 mod pose;
+mod wear;
 
+pub use aging::Aging;
 pub use anatomy::Anatomy;
 pub use cast::{actors, gallery};
 pub use color::Color;
 pub use face::{cheek_action, lid_bounds, lid_slope, mouth_landmarks, CheekAction, MouthLandmarks};
+pub use marks::{Dirt, Marks};
 pub use pose::Pose;
+pub use wear::{Neckwear, Over, Wear, Weave};
 
 use crate::animation::{hash_key, Stream};
 use crate::performance::RestingExpression;
@@ -49,9 +55,42 @@ pub enum Cut {
     Waves,
     Curls,
     SidePart,
+    /// Tousled and short.
     Pixie,
+    /// Straight and loose, past the shoulders.
     Long,
+    /// A knot high on the crown.
     Bun,
+    /// Small tight curls close to the head.
+    CloseCurls,
+    /// Cut straight round at the brows and the ears.
+    Bowl,
+    /// The sides shaved, the top combed over.
+    Undercut,
+    /// Corkscrew curls to the shoulders.
+    Ringlets,
+    /// Smooth, parted in the middle, down both sides to the shoulders.
+    CentrePart,
+    /// The crown gathered behind, the rest loose.
+    HalfUp,
+    /// A tail from high on the crown.
+    HighTail,
+    /// One plait over the shoulder.
+    Braid,
+    /// A plait on each side, before the shoulders.
+    TwinBraids,
+    /// A plait laid round the head.
+    Crown,
+    /// A knot at the nape, on the side of the parting.
+    LowBun,
+    /// The hairline far back at the temples.
+    Receding,
+    /// Bare on the top, a wreath of hair round it.
+    Tonsure,
+    /// Bare but for a lock in the middle of the front and short sides.
+    Forelock,
+    /// No hair at all.
+    Shaved,
 }
 
 impl Cut {
@@ -67,8 +106,37 @@ impl Cut {
             Self::Pixie => "pixie",
             Self::Long => "long",
             Self::Bun => "bun",
+            Self::CloseCurls => "closecurls",
+            Self::Bowl => "bowl",
+            Self::Undercut => "undercut",
+            Self::Ringlets => "ringlets",
+            Self::CentrePart => "centrepart",
+            Self::HalfUp => "halfup",
+            Self::HighTail => "hightail",
+            Self::Braid => "braid",
+            Self::TwinBraids => "twinbraids",
+            Self::Crown => "crown",
+            Self::LowBun => "lowbun",
+            Self::Receding => "receding",
+            Self::Tonsure => "tonsure",
+            Self::Forelock => "forelock",
+            Self::Shaved => "shaved",
         }
     }
+    /// Brushed back from the face and tied or plaited, with no parting raised.
+    pub fn is_tied(self) -> bool {
+        matches!(
+            self,
+            Self::Ponytail
+                | Self::Bun
+                | Self::HighTail
+                | Self::Braid
+                | Self::TwinBraids
+                | Self::Crown
+                | Self::LowBun
+        )
+    }
+
     pub fn is_base(self) -> bool {
         matches!(self, Self::Crop | Self::Buzz | Self::Bob | Self::Ponytail)
     }
@@ -77,8 +145,21 @@ impl Cut {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Beard {
     Full,
+    /// A chin beard with a moustache.
     Goatee,
     Stubble,
+    /// A moustache alone, no wider than the mouth.
+    Moustache,
+    /// A moustache whose ends hang past the corners of the mouth to the jaw.
+    LongMoustache,
+    /// Hair before the ears down to the jaw, the chin and the lip bare.
+    Sideburns,
+    /// A full beard cut close along the jaw.
+    Trimmed,
+    /// A full beard down to the chest.
+    Long,
+    /// A long beard with its end in a plait.
+    Braided,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -96,6 +177,22 @@ pub enum Hat {
     Bucket,
     FlatCap,
     Fedora,
+    /// Close white linen over the ears, tied under the chin.
+    Coif,
+    /// A cloth over the hair, knotted at the nape.
+    Kerchief,
+    /// A cloth over the hair and ears, knotted under the chin, falling on the shoulders.
+    Headscarf,
+    /// A cloth hood that frames the face and lies on the shoulders.
+    Hood,
+    /// A tall soft cap of felt with a turned-up edge.
+    FeltCap,
+    /// A broad round brim and a low crown.
+    Brimmed,
+    /// A broad straw brim, its crown woven, with a band.
+    Straw,
+    /// A round steel cap with a rim and a nose guard.
+    Helmet,
 }
 
 impl Hat {
@@ -107,6 +204,14 @@ impl Hat {
             Self::Bucket => "bucket",
             Self::FlatCap => "flatcap",
             Self::Fedora => "fedora",
+            Self::Coif => "coif",
+            Self::Kerchief => "kerchief",
+            Self::Headscarf => "headscarf",
+            Self::Hood => "hood",
+            Self::FeltCap => "feltcap",
+            Self::Brimmed => "brimmed",
+            Self::Straw => "straw",
+            Self::Helmet => "helmet",
         }
     }
 }
@@ -130,14 +235,30 @@ pub enum Outfit {
     Polo,
     Sweater,
     Denim,
+    /// A round neck with a slit and a border in the accent.
+    Tunic,
+    /// An open slit down the breast, laced across.
+    LacedShirt,
+    /// A coat closed down the middle with clasps, and a standing collar.
+    Kaftan,
+    /// A low wide neck with a shift under it, laced or bordered.
+    Gown,
+    /// Loose folds crossed in front.
+    Robe,
+    /// A cloak with a broad fur collar.
+    FurCoat,
+    /// Leather, laced or strapped in front, over the shirt.
+    Jerkin,
+    /// Rings of steel, with a cloth edge at the neck.
+    Mail,
 }
 
 impl Outfit {
     pub fn neckline(self) -> Neckline {
         match self {
             Self::Plain(line) => line,
-            Self::Blazer | Self::Denim => Neckline::V,
-            Self::Polo => Neckline::Scoop,
+            Self::Blazer | Self::Denim | Self::LacedShirt | Self::Robe => Neckline::V,
+            Self::Polo | Self::Gown => Neckline::Scoop,
             _ => Neckline::Crew,
         }
     }
@@ -190,6 +311,22 @@ pub struct Face {
     pub ear_size: f64,
     pub nose: Nose,
     pub freckles: bool,
+    pub shape: Shape,
+}
+
+/// Fine choices of the features, each -1 to 1 with 0 in the middle.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Shape {
+    /// The nose from snub to hooked.
+    pub bridge: f64,
+    /// The lips from thin to full.
+    pub lips: f64,
+    /// The outer corners of the eyes from low to high.
+    pub eye_tilt: f64,
+    /// The chin from round and short to long and pointed.
+    pub chin: f64,
+    /// The ears from close to the head to standing out.
+    pub ears: f64,
 }
 
 /// Stable resting face traits derived from a persistent key.
@@ -292,6 +429,9 @@ pub struct Person {
     pub hat_color: Color,
     pub top: Color,
     pub accent: Color,
+    pub wear: Wear,
+    pub marks: Marks,
+    pub aging: Aging,
 }
 
 /// The choices a person is made from; `Person::new` derives the rest from the key.
@@ -313,11 +453,31 @@ pub struct Traits {
     pub hat_color: Option<Color>,
     pub top: Color,
     pub accent: Color,
+    pub wear: Wear,
+    pub marks: Marks,
+    /// The age, which gives the person their [`Aging`].
+    pub years: f64,
+    /// The key of the family: people with the same one share the nose, the brows and the jaw.
+    pub family: Option<String>,
 }
 
 impl Person {
     pub fn new(id: &str, actor_index: usize, traits: Traits) -> Result<Self, &'static str> {
-        let identity = Identity::new(id)?;
+        let mut identity = Identity::new(id)?;
+        if let Some(family) = &traits.family {
+            let kin = Identity::new(family)?;
+            identity = Identity {
+                nose_y: kin.nose_y,
+                nose_x: kin.nose_x,
+                nose_width: kin.nose_width,
+                jaw_width: kin.jaw_width,
+                brow: kin.brow,
+                spacing: 0.4 * identity.spacing + 0.6 * kin.spacing,
+                mouth_width: 0.5 * (identity.mouth_width + kin.mouth_width),
+                ..identity
+            };
+        }
+        let aging = Aging::at(traits.years, &identity);
         let anatomy = Anatomy::new(&identity, &traits.face, traits.gender);
         let mut hair = random_source(&format!("hair3d/{}", identity.phase));
         let hair_phase = hair.next() * std::f64::consts::TAU;
@@ -353,6 +513,9 @@ impl Person {
             hat_color: traits.hat_color.unwrap_or(traits.top),
             top: traits.top,
             accent: traits.accent,
+            wear: traits.wear,
+            marks: traits.marks,
+            aging,
         })
     }
 

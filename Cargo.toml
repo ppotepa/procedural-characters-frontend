@@ -8,7 +8,37 @@ publish = false
 [lib]
 crate-type = ["cdylib", "rlib"]
 
+# Each portrait builds without the other.
+[features]
+default = ["flat", "solid"]
+flat = []
+solid = []
+
 [profile.release]
 lto = true
 strip = true
 panic = "abort"
+
+[[example]]
+name = "bake_geometry"
+required-features = ["solid"]
+
+[[example]]
+name = "compare_geometry"
+required-features = ["solid"]
+
+[[example]]
+name = "inspect_geometry"
+required-features = ["solid"]
+
+[[example]]
+name = "render_geometry"
+required-features = ["solid"]
+
+[[example]]
+name = "draw_character"
+required-features = ["flat", "solid"]
+
+[[example]]
+name = "paint_people"
+required-features = ["flat"]

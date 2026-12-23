@@ -7,25 +7,33 @@ mod color;
 mod diffusion;
 pub mod emotion;
 mod features;
+#[cfg(feature = "solid")]
 pub mod geometry;
+#[cfg(feature = "solid")]
 pub mod materials;
 /// Material identifiers shared with the JS renderer and PCGE records.
 pub mod material_ids {
     include!(concat!(env!("OUT_DIR"), "/material_ids.rs"));
 }
 pub mod performance;
+#[cfg(feature = "solid")]
 pub mod postfx;
+#[cfg(feature = "solid")]
 pub mod renderer;
 pub mod scene;
+#[cfg(feature = "solid")]
 pub mod sculpt;
 pub mod speech;
 mod stabilization;
+#[cfg(feature = "flat")]
 pub mod svg;
 #[cfg(target_arch = "wasm32")]
 mod wasm_scene;
+mod window;
 pub use color::ColorPalette;
 pub use features::{feature_map, Feature};
 pub use stabilization::{stabilize, Reference};
+pub use window::View as Window;
 const LCD: [[u8; 3]; 4] = [[16, 47, 50], [50, 96, 81], [135, 172, 103], [231, 239, 172]];
 const INK: [[u8; 3]; 2] = [[24, 23, 36], [248, 237, 211]];
 const MONO: [[u8; 3]; 6] = [[18; 3], [65; 3], [115; 3], [163; 3], [208; 3], [250; 3]];
@@ -429,6 +437,7 @@ fn quantize_adjusted(
     Ok(())
 }
 
+#[cfg(feature = "solid")]
 /// Convert interleaved depth, unused, ink and lift into contour guidance.
 /// Supply one sample per pixel from a validated RGBA8 tile.
 fn contours(

@@ -21,17 +21,19 @@ pub mod light;
 mod materials;
 mod paint;
 pub mod path;
+mod plaits;
 mod radiance;
 pub mod raster;
 mod relief;
 mod rig;
 mod shading;
+mod stand_in;
 mod strands;
 pub mod style;
 #[cfg(test)]
 mod tests;
 
-pub use raster::View;
+pub use crate::window::View;
 pub use rig::{render, Options, Portrait};
 pub use style::{EyeShape, Light, Relief, Style};
 

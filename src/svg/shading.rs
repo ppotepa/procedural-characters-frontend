@@ -224,7 +224,8 @@ impl Shading {
             Some(Hat::FlatCap) => 49.0,
             Some(Hat::Beret) => 25.0,
             Some(Hat::Beanie) => 17.0,
-            None => 0.0,
+            // `stand_in` lets none of the others come here.
+            Some(_) | None => 0.0,
         };
         let brim = hat.map(|_| {
             let fall = [(0.0, 1.0), (0.35, 0.86), (0.7, 0.35), (1.0, 0.0)];

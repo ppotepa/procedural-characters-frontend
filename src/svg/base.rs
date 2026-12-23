@@ -2,12 +2,15 @@
 use super::art;
 use super::dom::{Node, Svg};
 use super::path::{bounds, Bounds};
+use super::plaits::draw_fall;
 use crate::character::{Cut, Head, Person};
 
 /// The parts of the sheet in drawing order. Eyes, mouth, nose, ears, neck and shirt are empty groups for their modules.
 pub(super) struct Base {
     /// What hangs behind the neck; there for every cut, empty for some.
     pub hair_back: Node,
+    /// Hair that lies before the shoulders and behind the face.
+    pub hair_fall: Node,
     pub neck: Node,
     pub shirt: Node,
     pub ears: [Node; 2],
@@ -89,7 +92,9 @@ pub(super) fn draw_base(svg: &mut Svg, person: &Person, id: &str) -> Base {
     let hair = base_hair(svg, person, id, widen, thin);
     svg.set(hair, "data-cut", person.cut.name());
 
-    svg.append(root, &[hair_back, neck, shirt]);
+    let hair_fall = svg.layer("g", "hair-fall", &[]);
+    draw_fall(svg, hair_fall, person);
+    svg.append(root, &[hair_back, neck, shirt, hair_fall]);
     svg.append(root, &ears);
     svg.append(root, &[skin]);
     svg.append(root, &eyes);
@@ -97,6 +102,7 @@ pub(super) fn draw_base(svg: &mut Svg, person: &Person, id: &str) -> Base {
     svg.append(root, &[mouth, nose, hair]);
     Base {
         hair_back,
+        hair_fall,
         neck,
         shirt,
         ears,

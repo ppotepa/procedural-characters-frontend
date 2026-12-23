@@ -246,6 +246,8 @@ pub(super) fn draw_hat(svg: &mut Svg, head: Node, person: &Person, id: &str) {
         Hat::Bucket => bucket(&mut cloth),
         Hat::FlatCap => flat_cap(&mut cloth),
         Hat::Fedora => fedora(&mut cloth),
+        // `stand_in` lets none of the others come here.
+        _ => {}
     }
     svg.append(head, &[node]);
 }
