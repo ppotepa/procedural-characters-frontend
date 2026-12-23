@@ -566,7 +566,8 @@ fn add_ponytail(mesh: &mut Mesh, scalp: &Scalp, rand: &mut impl FnMut() -> f64) 
         210.0 + rand() * 48.0
     };
     let tie = scalp.sign * (93.0 + rand() * 50.0);
-    let length = 196.0 + rand() * 57.0;
+    // Long enough to come round the neck and lie on the shoulder, as on the vector portrait.
+    let length = 262.0 + rand() * 57.0;
     for _ in 0..19 {
         let phase = rand() * TAU;
         let width = 10.0 + rand() * 11.0;
@@ -585,9 +586,9 @@ fn add_ponytail(mesh: &mut Mesh, scalp: &Scalp, rand: &mut impl FnMut() -> f64) 
             let arc = (PI * t).sin();
             let radius = (32.0 + curl * 0.42) * smooth(t / 0.38);
             [
-                root[0] + tie * (1.2 * t - 0.2 * t * t) + radius * (phase + 2.0 * t).cos(),
+                root[0] + tie * (1.8 * t - 0.8 * t * t) + radius * (phase + 2.0 * t).cos(),
                 root[1] + drop * t - if hat { 0.0 } else { 54.0 } * arc,
-                root[2] - 55.0 * arc + radius * (phase + 2.0 * t).sin() + 58.0 * t * t,
+                root[2] - 55.0 * arc + radius * (phase + 2.0 * t).sin() + 150.0 * t * t,
             ]
         });
     }
