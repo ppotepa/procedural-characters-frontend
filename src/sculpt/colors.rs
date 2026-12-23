@@ -1,5 +1,5 @@
 //! The pigment of every material for one person.
-use crate::character::{Color, Person};
+use crate::character::{Color, Hat, Neckwear, Over, Person};
 use crate::material_ids as material;
 
 pub(super) fn pigments(person: &Person, clay: bool) -> [[u8; 3]; material::COUNT] {
@@ -27,8 +27,25 @@ pub(super) fn pigments(person: &Person, clay: bool) -> [[u8; 3]; material::COUNT
             material::FRAME => person
                 .spectacle_fit()
                 .map_or(Color::hex(0x49323e), |fit| fit.3),
-            material::HAT => person.hat_color,
+            material::HAT => match person.hat {
+                Some(Hat::Coif) => toward(person.hat_color, 0xece6d4, 0.82),
+                Some(Hat::Straw) => toward(person.hat_color, 0xd8b35a, 0.9),
+                Some(Hat::Helmet) => toward(person.hat_color, 0x868d98, 0.92),
+                _ => person.hat_color,
+            },
             material::NOSTRIL => Color::hex(0x52332e),
+            material::OVER => match person.wear.over {
+                Some(Over::LeatherApron) => toward(person.wear.over_color, 0x4a2c17, 0.65),
+                _ => person.wear.over_color,
+            },
+            material::NECK => match person.wear.neck {
+                Some(Neckwear::Chain) => toward(person.wear.neck_color, 0xe0a81e, 0.85),
+                Some(Neckwear::Strap) => toward(person.wear.neck_color, 0x6b3f1c, 0.8),
+                _ => person.wear.neck_color,
+            },
+            // Every other lobe of a plait catches the light, on black hair too.
+            material::PLAIT => toward(person.hair_color, 0xc29a72, 0.36),
+            material::FUR => Color::hex(0xb89a6a),
             _ => Color::hex(0x8f7461),
         };
         // Lips take some of the skin tone.
@@ -42,4 +59,13 @@ pub(super) fn pigments(person: &Person, clay: bool) -> [[u8; 3]; material::COUNT
             color.0
         }
     })
+}
+
+/// A colour of the wearer's mixed with the colour of the thing's own stuff.
+fn toward(color: Color, stuff: u32, share: f64) -> Color {
+    let stuff = Color::hex(stuff).0;
+    Color(std::array::from_fn(|i| {
+        let from = f64::from(color.0[i]);
+        (from + (f64::from(stuff[i]) - from) * share).round() as u8
+    }))
 }

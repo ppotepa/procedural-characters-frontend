@@ -1,5 +1,6 @@
 //! Fitted eyeballs, lids, lashes and brows. X runs right, Y down, Z toward the camera; t runs from the inner
 //! (-1) to the outer (+1) canthus on either eye.
+use super::brows;
 use super::head::{EyeAnchor, Head};
 use super::mesh::{bump, mix, smooth, Mesh};
 use crate::character::{lid_bounds, lid_slope, Gender, Person, Pose};
@@ -292,23 +293,17 @@ fn eye(
             [x, y, z + 0.17]
         });
     }
-    let lift = pose.brow * 0.20 + sign * asym * 13.0;
-    mesh.grid(material::BROW, 40, 7, |u, v| {
-        let t = 2.0 * u - 1.0;
-        let x = cx + sign * (t * (width + 12.0) + 2.0 + worry.min(0.0) * 7.0 * (1.0 - u));
-        let taper = (0.64 + 0.36 * smooth(u / 0.15)) * (1.0 - smooth((u - 0.41) / 0.59));
-        let hairline = 0.9 + 0.07 * (37.0 * u + phase).sin() + 0.055 * (73.0 * u + sign).cos();
-        let turn = (phase * 2.0 * PI).cos();
-        let thickness = (12.1 - 2.7 * delicate + 1.6 * turn) * taper * hairline;
-        let arch = (6.0 + 4.0 * delicate + turn * 3.0) * (u * 2.7).sin();
-        let y = cy - 28.0 - delicate * 3.0 - arch + 7.0 * t * t + 12.0 * worry * t - lift
-            + (v - 0.5) * thickness;
-        [
-            x,
-            y,
-            head.depth(x, y) + 0.52 + 0.87 * taper * (PI * v).sin(),
-        ]
-    });
+    let seat = brows::Seat {
+        sign,
+        cx,
+        cy,
+        width,
+        lift: pose.brow * 0.20 + sign * asym * 13.0,
+        worry,
+        phase,
+        delicate,
+    };
+    brows::add_brow(mesh, head, person.face.eyebrow, seat);
 }
 
 pub(super) fn add_eyes(

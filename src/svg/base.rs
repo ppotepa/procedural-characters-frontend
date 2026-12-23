@@ -33,7 +33,7 @@ fn scale_centered(b: &Bounds, x: f64, y: f64) -> String {
     )
 }
 
-pub(super) fn draw_base(svg: &mut Svg, person: &Person, id: &str) -> Base {
+pub(super) fn draw_base(svg: &mut Svg, person: &Person) -> Base {
     let root = svg.root();
     // Fatness widens the head, and every outline on it, about its centre.
     let widen = 0.8 + 0.2 * person.face.fatness;
@@ -89,7 +89,7 @@ pub(super) fn draw_base(svg: &mut Svg, person: &Person, id: &str) -> Base {
     let brows = [0, 1].map(|side| eyebrow(svg, person, side));
     let mouth = svg.create("g", &[]);
     let nose = svg.layer("g", "nose", &[]);
-    let hair = base_hair(svg, person, id, widen, thin);
+    let hair = base_hair(svg, person, widen, thin);
     svg.set(hair, "data-cut", person.cut.name());
 
     let hair_fall = svg.layer("g", "hair-fall", &[]);
@@ -152,7 +152,7 @@ fn eyebrow(svg: &mut Svg, person: &Person, side: usize) -> Node {
     node
 }
 
-fn base_hair(svg: &mut Svg, person: &Person, id: &str, widen: f64, thin: f64) -> Node {
+fn base_hair(svg: &mut Svg, person: &Person, widen: f64, thin: f64) -> Node {
     let node = svg.layer("g", "hair-front", &[]);
     let cut = person.base_cut();
     let paths = match cut {
@@ -161,49 +161,32 @@ fn base_hair(svg: &mut Svg, person: &Person, id: &str, widen: f64, thin: f64) ->
         Cut::Ponytail => art::HAIR_PONYTAIL,
         _ => art::HAIR_CROP,
     };
-    if cut == Cut::Buzz {
-        // A cropped head darkens the scalp and has no outline of its own.
-        let defs = svg.add(node, "defs", &[]);
-        let fade = svg.add(
-            defs,
-            "linearGradient",
-            &[
-                ("id", &format!("{id}-fade")),
-                ("gradientUnits", &"userSpaceOnUse"),
-                ("x1", &200),
-                ("y1", &100),
-                ("x2", &200),
-                ("y2", &310),
-            ],
-        );
-        for (offset, opacity) in [(0, 0.25), (1, 0.0)] {
-            svg.add(
-                fade,
-                "stop",
-                &[
-                    ("offset", &offset),
-                    ("stop-color", &"#000"),
-                    ("stop-opacity", &opacity),
-                ],
-            );
-        }
-    }
     for d in paths {
         let path = svg.add(node, "path", &[("d", d)]);
         if cut == Cut::Buzz {
-            svg.set(path, "fill", format_args!("url(#{id}-fade)"));
+            // A cropped head shows the scalp through the hair and has no outline of its own.
+            svg.set(path, "fill", person.hair_color);
+            svg.set(path, "fill-opacity", 0.69);
         } else {
             svg.set(path, "fill", person.hair_color);
             svg.set(path, "stroke", "#000");
             svg.set(path, "stroke-width", 4.0 / thin);
         }
     }
+    // A crop stands up from the hairline and stubble sits just proud of the skull, which tells both from a
+    // shorn head; a hat presses them flat.
+    let lift = match cut {
+        _ if person.hat.is_some() => "",
+        Cut::Crop => "translate(200 215) scale(1.03 1.18) translate(-200 -215)",
+        Cut::Buzz => "translate(200 310) scale(1.03 1.05) translate(-200 -310)",
+        _ => "",
+    };
     if let Some(b) = bounds(paths.iter().copied()) {
         svg.set(
             node,
             "transform",
             format_args!(
-                "{} {}",
+                "{lift} {} {}",
                 scale_centered(&b, -1.0, 1.0),
                 scale_centered(&b, widen, 1.0)
             ),

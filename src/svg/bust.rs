@@ -1,25 +1,27 @@
 //! Neck, shoulders and what is worn on them.
 use super::dom::{Node, Svg};
-use crate::character::{Build, Neckline, Outfit, Person};
+use super::garments;
+use super::wear::{draw_neckwear, draw_over, draw_weave};
+use crate::character::{Build, Color, Neckline, Outfit, Person};
 use std::f64::consts::PI;
 
 const INK: &str = "#382622";
 
 /// The measures of one person's neck and shoulders.
-struct Bust {
-    left: f64,
-    right: f64,
-    outer_left: f64,
-    outer_right: f64,
-    drop_left: f64,
-    drop_right: f64,
-    line: Neckline,
-    collar_y: f64,
-    collar_left: f64,
-    collar_right: f64,
-    stripe_bow: f64,
-    stripe_tilt: f64,
-    drape: f64,
+pub(super) struct Bust {
+    pub(super) left: f64,
+    pub(super) right: f64,
+    pub(super) outer_left: f64,
+    pub(super) outer_right: f64,
+    pub(super) drop_left: f64,
+    pub(super) drop_right: f64,
+    pub(super) line: Neckline,
+    pub(super) collar_y: f64,
+    pub(super) collar_left: f64,
+    pub(super) collar_right: f64,
+    pub(super) stripe_bow: f64,
+    pub(super) stripe_tilt: f64,
+    pub(super) drape: f64,
 }
 
 impl Bust {
@@ -29,6 +31,10 @@ impl Bust {
             Build::Athletic => (68.0, 307.0),
             Build::Stocky => (86.0, 323.0),
         };
+        // A child is narrow in the shoulders, and an old neck is thin.
+        let (young, old) = (person.aging.youth, person.aging.neck);
+        let half_neck = half_neck * (1.0 - 0.18 * young - 0.14 * old);
+        let shoulders = shoulders * (1.0 - 0.22 * young);
         let phase = person.identity.phase;
         let wave = |offset: f64| (phase * PI * 2.0 + offset).sin();
         let neck_bias = wave(0.0) * 2.6;
@@ -55,7 +61,7 @@ impl Bust {
     }
 }
 
-fn neckline(line: Neckline, left: f64, right: f64, y: f64, inset: f64) -> String {
+pub(super) fn neckline(line: Neckline, left: f64, right: f64, y: f64, inset: f64) -> String {
     let start = left + inset * 0.45;
     let end = right - inset * 0.45;
     let edge = y + inset;
@@ -84,7 +90,7 @@ fn neckline(line: Neckline, left: f64, right: f64, y: f64, inset: f64) -> String
     )
 }
 
-fn path(svg: &mut Svg, parent: Node, name: &str, d: &str, fill: &str) -> Node {
+pub(super) fn path(svg: &mut Svg, parent: Node, name: &str, d: &str, fill: &str) -> Node {
     let node = svg.add(parent, "path", &[("d", &d), ("fill", &fill)]);
     svg.set(node, "data-layer", name);
     node
@@ -126,13 +132,13 @@ fn stitched(svg: &mut Svg, node: Node) {
 }
 
 /// A seamed part of an outfit.
-fn detail(svg: &mut Svg, parent: Node, name: &str, d: &str, fill: &str) -> Node {
+pub(super) fn detail(svg: &mut Svg, parent: Node, name: &str, d: &str, fill: &str) -> Node {
     let node = path(svg, parent, name, d, fill);
     stitched(svg, node);
     node
 }
 
-fn disc(svg: &mut Svg, parent: Node, name: &str, [cx, cy, r]: [f64; 3], fill: &str) {
+pub(super) fn disc(svg: &mut Svg, parent: Node, name: &str, [cx, cy, r]: [f64; 3], fill: &str) {
     let node = svg.add(
         parent,
         "circle",
@@ -143,25 +149,9 @@ fn disc(svg: &mut Svg, parent: Node, name: &str, [cx, cy, r]: [f64; 3], fill: &s
 }
 
 /// The clipped fabric and the collar above it, where an outfit puts its pieces.
-struct Layers {
-    fabric: Node,
-    collar: Node,
-}
-
-fn outfit_name(outfit: Outfit) -> &'static str {
-    match outfit {
-        Outfit::Plain(_) => "plain",
-        Outfit::Hoodie => "hoodie",
-        Outfit::Blazer => "blazer",
-        Outfit::Zip => "zip",
-        Outfit::Stripes => "stripes",
-        Outfit::Scarf => "scarf",
-        Outfit::Polo => "polo",
-        Outfit::Sweater => "sweater",
-        Outfit::Denim => "denim",
-        // `stand_in` lets none of the others come here.
-        _ => "plain",
-    }
+pub(super) struct Layers {
+    pub(super) fabric: Node,
+    pub(super) collar: Node,
 }
 
 fn add_outfit(svg: &mut Svg, shirt: Node, person: &Person, bust: &Bust, id: &str) {
@@ -176,7 +166,7 @@ fn add_outfit(svg: &mut Svg, shirt: Node, person: &Person, bust: &Bust, id: &str
     svg.set(
         fabric,
         "data-layer",
-        format_args!("outfit-{}", outfit_name(person.outfit)),
+        format_args!("outfit-{}", garments::name(person.outfit)),
     );
     let collar = svg.layer("g", "outfit-collar", &[]);
     svg.append(shirt, &[collar]);
@@ -187,12 +177,18 @@ fn add_outfit(svg: &mut Svg, shirt: Node, person: &Person, bust: &Bust, id: &str
         Outfit::Blazer => blazer(svg, &at, person, bust),
         Outfit::Zip => zip(svg, &at, person, bust),
         Outfit::Stripes => stripes(svg, &at, person, bust),
-        Outfit::Scarf => scarf(svg, &at, person, bust),
+        Outfit::Scarf => scarf(svg, at.collar, bust, person.accent),
         Outfit::Polo => polo(svg, &at, person, bust),
         Outfit::Sweater => sweater(svg, &at, person, bust),
         Outfit::Denim => denim(svg, &at, person, bust),
-        // `stand_in` lets none of the others come here.
-        _ => {}
+        Outfit::Tunic
+        | Outfit::LacedShirt
+        | Outfit::Kaftan
+        | Outfit::Gown
+        | Outfit::Robe
+        | Outfit::FurCoat
+        | Outfit::Jerkin
+        | Outfit::Mail => garments::draw(svg, &at, person, bust),
     }
 }
 
@@ -323,12 +319,12 @@ fn stripes(svg: &mut Svg, at: &Layers, person: &Person, bust: &Bust) {
     }
 }
 
-fn scarf(svg: &mut Svg, at: &Layers, person: &Person, bust: &Bust) {
+pub(super) fn scarf(svg: &mut Svg, parent: Node, bust: &Bust, color: Color) {
     let (l, r) = (bust.collar_left, bust.collar_right);
-    let accent = person.accent.to_string();
+    let accent = color.to_string();
     detail(
         svg,
-        at.collar,
+        parent,
         "scarf-tail",
         "M224 562 Q253 553 260 568 L277 654 L271 667 L262 661 L253 669 L244 663 L236 668 Z",
         &accent,
@@ -340,13 +336,13 @@ fn scarf(svg: &mut Svg, at: &Layers, person: &Person, bust: &Bust) {
         r + 7.0,
         l - 8.0
     );
-    detail(svg, at.collar, "scarf-wrap", &d, &accent);
+    detail(svg, parent, "scarf-wrap", &d, &accent);
     let d = format!(
         "M{} 542 Q173 566 221 551 M188 573 Q242 571 {} 546 M251 591 L262 651",
         l + 5.0,
         r - 1.0
     );
-    let folds = detail(svg, at.collar, "scarf-folds", &d, "none");
+    let folds = detail(svg, parent, "scarf-folds", &d, "none");
     svg.set(folds, "opacity", 0.5);
 }
 
@@ -527,6 +523,7 @@ pub(super) fn draw_bust(svg: &mut Svg, neck: Node, shirt: Node, person: &Person,
         554.0 + drop_left * 0.25
     );
     let fabric = path(svg, shirt, "shirt-fabric", &d, &person.top.to_string());
+    let d_fabric = d;
     outline(svg, fabric);
     let d = neckline(line, collar_left, collar_right, collar_y, 8.0);
     let trim = path(svg, shirt, "collar-trim", &d, "none");
@@ -557,6 +554,7 @@ pub(super) fn draw_bust(svg: &mut Svg, neck: Node, shirt: Node, person: &Person,
     );
     let fold = path(svg, shirt, "fabric-fold", &d, "none");
     seam(svg, fold, 0.18);
+    draw_weave(svg, shirt, person, &d_fabric, id);
     if !matches!(person.outfit, Outfit::Plain(_)) {
         add_outfit(svg, shirt, person, &b, id);
     } else if line == Neckline::Crew && person.build == Build::Slim {
@@ -581,4 +579,6 @@ pub(super) fn draw_bust(svg: &mut Svg, neck: Node, shirt: Node, person: &Person,
         );
         svg.set(button, "data-layer", "shirt-button");
     }
+    draw_over(svg, shirt, person, &b, &d_fabric);
+    draw_neckwear(svg, shirt, person, &b);
 }

@@ -6,18 +6,24 @@
 //! assert!(svg.starts_with("<svg"));
 //! ```
 mod accessories;
+mod age;
 mod art;
 mod base;
+mod beards;
 mod bust;
+mod cuts;
 mod details;
 pub mod dom;
 mod eye;
 mod features;
+mod garments;
 mod geometry;
 mod hair;
 mod hats;
 mod height;
+mod life;
 pub mod light;
+mod marks;
 mod materials;
 mod paint;
 pub mod path;
@@ -27,11 +33,14 @@ pub mod raster;
 mod relief;
 mod rig;
 mod shading;
-mod stand_in;
+mod shape;
+mod specks;
 mod strands;
 pub mod style;
 #[cfg(test)]
 mod tests;
+mod village_hats;
+mod wear;
 
 pub use crate::window::View;
 pub use rig::{render, Options, Portrait};

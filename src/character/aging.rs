@@ -36,11 +36,11 @@ impl Aging {
         Self {
             grey: between(years, 44.0 + grey, 70.0 + grey),
             grey_temples: between(years, 34.0 + grey, 54.0 + grey),
-            recede: between(years, 32.0 + recede, 84.0 + recede),
-            lines: between(years, 34.0 + skin, 74.0 + skin),
-            lids: between(years, 42.0 + flesh, 80.0 + flesh),
-            cheeks: between(years, 46.0 + flesh, 82.0 + flesh),
-            neck: between(years, 48.0 + skin, 80.0 + skin),
+            recede: between(years, 32.0 + recede, 98.0 + recede),
+            lines: between(years, 34.0 + skin, 92.0 + skin),
+            lids: between(years, 42.0 + flesh, 95.0 + flesh),
+            cheeks: between(years, 46.0 + flesh, 97.0 + flesh),
+            neck: between(years, 48.0 + skin, 95.0 + skin),
             youth: 1.0 - between(years, 6.0, 17.0),
         }
     }

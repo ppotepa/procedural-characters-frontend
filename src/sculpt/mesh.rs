@@ -71,7 +71,8 @@ impl Mesh {
                     normal: [0.0; 3],
                     material,
                 });
-                if material == material_ids::HAIR {
+                // A band in the hair moves like it, so it has its place in the list too.
+                if material == material_ids::HAIR || !self.part.flexibility.is_empty() {
                     self.part.flexibility.push(flex as f32);
                 }
                 if i > 0 && j > 0 {

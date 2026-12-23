@@ -1,8 +1,11 @@
 //! The solid portrait: one person in one pose as five triangle meshes with the guides the renderer shades from.
+mod beard;
+mod brows;
 mod bust;
 mod colors;
 mod eyes;
 mod features;
+mod garments;
 mod glasses;
 mod hair;
 mod hats;
@@ -10,17 +13,26 @@ mod head;
 mod jaw;
 mod lips;
 mod mesh;
+mod over;
+mod paint;
 mod skin;
-mod stand_in;
+#[cfg(test)]
+mod wear_tests;
+mod whiskers;
+mod wraps;
 
 use crate::character::{Beard, Hat, Person, Pose};
 use crate::geometry::{Aperture, Appearance, BeardGuide, EyeGuide, Geometry, Part};
 use crate::renderer::View;
 use eyes::Orbit;
+pub(crate) use garments::garment;
 use head::Head;
 use lips::{Lips, LIP_SEGMENTS};
 use mesh::{mix, Mesh};
+pub use paint::Painted;
+pub(crate) use paint::{cloth, hat as hat_paint, marks, over, scalp};
 use std::f64::consts::PI;
+pub(crate) use whiskers::beard_coverage;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SculptOptions {
@@ -69,11 +81,9 @@ const FACE: usize = 2;
 
 impl Sculpture {
     pub fn new(person: &Person, options: &SculptOptions) -> Self {
-        let mut person = person.clone();
-        stand_in::stand_in(&mut person);
-        let person = &person;
         let mut body = Mesh::new(options.detail);
-        bust::add_bust(&mut body, person);
+        let mantle = person.hat.filter(|_| options.extras);
+        bust::add_bust(&mut body, person, mantle);
         // Hair and accessories are fitted to the head at rest.
         let rest = Head::new(person, &Pose::default());
         let mut hair = Mesh::new(options.detail);
@@ -82,10 +92,13 @@ impl Sculpture {
             hair::add_hair(&mut hair, &rest, person, under_hat);
         }
         let mut accessories = Mesh::new(options.detail);
+        if person.marks.bandage > 0.0 {
+            over::add_bandage(&mut accessories, &rest, &hair.part);
+        }
         if options.extras {
             glasses::add_glasses(&mut accessories, &rest, person);
             if let Some(hat) = person.hat {
-                hats::add_hat(&mut accessories, &rest, hat);
+                hats::add_hat(&mut accessories, &rest, hat, person.part_side);
             }
         }
         let empty = || Mesh::new(1.0).part;
@@ -153,6 +166,14 @@ fn face(
     let mut face = Mesh::new(options.detail);
     eyes::add_eyes(&mut face, &head, person, pose, &orbits);
     features::add_features(&mut face, &head, pose, &lips);
+    let style = options
+        .beard
+        .unwrap_or(if options.hair { person.beard } else { None });
+    if let Some(style) = style {
+        beard::add_beard(&mut face, &head, style);
+        // Only the hair part moves by itself.
+        face.part.flexibility.clear();
+    }
 
     let half_width = lips.half as f32;
     let mouth: [lips::Bounds; LIP_SEGMENTS + 1] =
@@ -164,9 +185,6 @@ fn face(
         opening: std::array::from_fn(|i| (orbit.bounds)(i as f64 / 8.0 - 1.0).map(|v| v as f32)),
     });
 
-    let style = options
-        .beard
-        .unwrap_or(if options.hair { person.beard } else { None });
     let skin = head.skin();
     let beard = style.zip(skin).map(|(style, skin)| {
         let (skin_columns, rest_y, step_y) = skin.grid();
@@ -175,8 +193,11 @@ fn face(
                 Beard::Full => 1,
                 Beard::Goatee => 2,
                 Beard::Stubble => 3,
-                // `stand_in` lets none of the others come here.
-                _ => 1,
+                Beard::Moustache => 4,
+                Beard::LongMoustache => 5,
+                Beard::Sideburns => 6,
+                Beard::Trimmed => 7,
+                Beard::Long | Beard::Braided => 1,
             },
             skin_columns,
             rest_y: rest_y as f32,
@@ -202,6 +223,7 @@ fn face(
         seed: person.identity.phase as f32,
         eye_guides: Some(eye_guides),
         beard,
+        painted: paint::Painted::of(person),
     };
     let skin = skin.map_or_else(
         || Mesh::new(1.0).part,

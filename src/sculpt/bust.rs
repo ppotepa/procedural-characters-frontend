@@ -1,18 +1,26 @@
 //! Neck, shoulders, garment and the outfit pieces that sit on it.
+use super::garments::add_garment;
 use super::mesh::{bump, mix, Mesh};
-use crate::character::{random_source, Build, Outfit, Person};
+use super::over;
+use crate::character::{random_source, Build, Hat, Outfit, Over, Person};
 use crate::material_ids as material;
 use std::f64::consts::{PI, TAU};
 
 /// The fixed closed neckline, a single ring common to skin, trim and cloth.
 #[derive(Clone, Copy)]
-struct Neckring {
-    collar: f64,
-    drop: f64,
+pub(super) struct Neckring {
+    pub collar: f64,
+    pub drop: f64,
 }
 
 impl Neckring {
-    fn point(self, a: f64) -> [f64; 3] {
+    /// The height of the neckline in front, at a distance from the middle.
+    pub fn height(self, aside: f64) -> f64 {
+        let a = (aside / self.collar).clamp(-1.0, 1.0).asin();
+        self.point(a)[1]
+    }
+
+    pub fn point(self, a: f64) -> [f64; 3] {
         let f = a.cos().max(0.0);
         [
             200.0 + self.collar * a.sin(),
@@ -23,7 +31,7 @@ impl Neckring {
 }
 
 /// Cubic sections share tangents through the shoulder cap.
-struct Garment {
+pub(super) struct Garment {
     stations: [[f64; 4]; 8],
     asym: f64,
     phase: f64,
@@ -42,7 +50,7 @@ impl Garment {
         b + 0.5 * t * (c - a + t * (2.0 * a - 5.0 * b + 4.0 * c - d + t * (3.0 * (b - c) + d - a)))
     }
 
-    fn cloth(&self, a: f64, v: f64) -> [f64; 3] {
+    pub fn cloth(&self, a: f64, v: f64) -> [f64; 3] {
         let sn = a.sin();
         let cs = a.cos();
         let f = cs.max(0.0);
@@ -63,7 +71,7 @@ impl Garment {
     }
 
     /// The front of the garment at a point, so that lapels and pockets do not float.
-    fn depth(&self, x: f64, y: f64) -> f64 {
+    pub fn depth(&self, x: f64, y: f64) -> f64 {
         let (mut lo, mut hi) = (0.0, 1.0);
         let angle = |v: f64| {
             ((x - 200.0) / self.interpolate(v, 0))
@@ -86,7 +94,7 @@ impl Garment {
     }
 
     /// A patch whose third coordinate is its height over the garment.
-    fn panel(
+    pub fn panel(
         &self,
         mesh: &mut Mesh,
         kind: u8,
@@ -113,7 +121,17 @@ impl Garment {
     }
 }
 
-pub(super) fn add_bust(mesh: &mut Mesh, person: &Person) {
+/// The draws that shape the neck and shoulders of a person.
+pub(super) struct Frame {
+    pub ring: Neckring,
+    build: f64,
+    asym: f64,
+    phase: f64,
+    neck: f64,
+    shoulder: f64,
+}
+
+pub(super) fn frame(person: &Person) -> Frame {
     let mut random = random_source(&format!("bust/{}", person.identity.phase));
     let mut rand = || random.next();
     let asym = rand() * 18.0 - 9.0;
@@ -127,7 +145,26 @@ pub(super) fn add_bust(mesh: &mut Mesh, person: &Person) {
     let collar = 94.0 + build * 7.0;
     let shoulder = 333.0 + build * 17.0 + rand() * 12.0;
     let drop = 46.0 + rand() * 15.0;
-    let ring = Neckring { collar, drop };
+    Frame {
+        ring: Neckring { collar, drop },
+        build,
+        asym,
+        phase,
+        neck,
+        shoulder,
+    }
+}
+
+pub(super) fn add_bust(mesh: &mut Mesh, person: &Person, hat: Option<Hat>) {
+    let Frame {
+        ring,
+        build,
+        asym,
+        phase,
+        neck,
+        shoulder,
+    } = frame(person);
+    let Neckring { collar, drop } = ring;
     mesh.grid(material::SKIN, 88, 36, |u, v| {
         let a = TAU * u;
         let sn = a.sin();
@@ -161,41 +198,48 @@ pub(super) fn add_bust(mesh: &mut Mesh, person: &Person) {
         phase,
         shoulder,
     };
-    mesh.grid(material::FABRIC, 128, 70, |u, v| garment.cloth(TAU * u, v));
-    mesh.grid(material::TRIM, 96, 14, |u, v| {
+    // Under a smock only the cloth at its wide neck is ever seen.
+    let (rows, reach) = if person.wear.over == Some(Over::Smock) {
+        (20, 0.27)
+    } else {
+        (70, 1.0)
+    };
+    mesh.grid(material::FABRIC, 128, rows, |u, v| {
+        garment.cloth(TAU * u, v * reach)
+    });
+    // A gown's neck is painted wide and low: round the throat its ring is only skin.
+    let collar_stuff = if person.outfit == Outfit::Gown {
+        material::SKIN
+    } else {
+        material::TRIM
+    };
+    mesh.grid(collar_stuff, 96, 14, |u, v| {
         let a = u * TAU;
         let b = v * TAU;
         let [x, y, z] = ring.point(a);
         let r = 4.8 + 4.9 * b.sin();
         [x + r * a.sin(), y + 5.4 * b.cos() + 1.2, z + r * a.cos()]
     });
-    add_outfit(mesh, person.outfit, &garment, ring);
+    // A smock hides the garment and what is sewn on it.
+    if person.wear.over != Some(Over::Smock) || person.outfit == Outfit::Scarf {
+        add_outfit(mesh, person.outfit, &garment, ring);
+    }
+    if let Some(over) = person.wear.over {
+        over::add_over(mesh, over, &garment, ring);
+    }
+    if let Some(neck) = person.wear.neck {
+        over::add_neckwear(mesh, neck, &garment, ring, person.part_side);
+    }
+    if matches!(hat, Some(Hat::Hood | Hat::Headscarf)) {
+        over::add_mantle(mesh, &garment, hat == Some(Hat::Hood));
+    }
 }
 
 fn add_outfit(mesh: &mut Mesh, outfit: Outfit, garment: &Garment, ring: Neckring) {
     let drop = ring.drop;
     match outfit {
         Outfit::Scarf => {
-            // A soft tube follows the neckline; two short ends fall over the shirt.
-            mesh.grid(material::TRIM, 88, 20, |u, v| {
-                let a = TAU * u;
-                let b = TAU * v;
-                let [x, y, z] = ring.point(a);
-                let radial = 6.0 + 14.0 * b.cos();
-                let lift = 23.0 * b.sin() - 11.0 + 4.0 * (a * 3.0 + b * 2.0).sin();
-                [x + radial * a.sin(), y + lift, z + radial * a.cos()]
-            });
-            for side in [-1.0, 1.0] {
-                garment.panel(mesh, material::TRIM, [20, 28], |u, v| {
-                    let x = 213.0
-                        + side * (17.0 + 17.0 * (u * 2.0 - 1.0))
-                        + 12.0 * (v * 2.0).sin()
-                        + v * 15.0;
-                    let y = 566.0 + if side > 0.0 { 91.0 } else { 123.0 } * v + 8.0 * u;
-                    let z = 2.2 + 3.0 * (PI * u).sin() * (PI * v).sin();
-                    [x, y, z]
-                });
-            }
+            over::scarf(mesh, material::TRIM, garment, ring, 2.2);
         }
         Outfit::Hoodie => {
             // The hood is a padded roll at the back and sides that tapers into the shoulder seam.
@@ -283,7 +327,13 @@ fn add_outfit(mesh: &mut Mesh, outfit: Outfit, garment: &Garment, ring: Neckring
         }
         // Stripes are a fabric pattern of the material; a plain shirt has no pieces.
         Outfit::Stripes | Outfit::Plain(_) => {}
-        // `stand_in` lets none of the others come here.
-        _ => {}
+        Outfit::Tunic
+        | Outfit::LacedShirt
+        | Outfit::Kaftan
+        | Outfit::Gown
+        | Outfit::Robe
+        | Outfit::FurCoat
+        | Outfit::Jerkin
+        | Outfit::Mail => add_garment(mesh, outfit, garment, ring),
     }
 }

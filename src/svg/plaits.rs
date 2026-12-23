@@ -58,6 +58,18 @@ fn plait(svg: &mut Svg, group: Node, person: &Person, plait: &Plait) {
                 ("stroke-linejoin", &"round"),
             ],
         );
+        // The seam between the turns, which a style without outlines keeps.
+        svg.add(
+            group,
+            "path",
+            &[
+                ("d", &turn),
+                ("fill", &"none"),
+                ("stroke", &INK),
+                ("stroke-width", &6),
+                ("stroke-linejoin", &"round"),
+            ],
+        );
         let shine = format!(
             "M{} C{} {} {} C{} {} {}Z",
             at(0.08, 0.30),
@@ -109,6 +121,48 @@ fn tuft(svg: &mut Svg, group: Node, person: &Person, line: &[[f64; 2]; 4]) {
     }
 }
 
+/// The plait laid level round the head like a wreath, the same height on both sides.
+pub(super) fn draw_wreath(svg: &mut Svg, group: Node, person: &Person) {
+    let line = [[42.0, 242.0], [70.0, 112.0], [330.0, 112.0], [358.0, 242.0]];
+    let turns = 9;
+    for i in 0..turns {
+        let t = (f64::from(i) + 0.5) / f64::from(turns);
+        let [x, y] = along(&line, t);
+        let [bx, by] = along(&line, t + 0.01);
+        let lean = if i % 2 == 0 { 30.0 } else { -30.0 };
+        let angle = (by - y).atan2(bx - x).to_degrees() + lean;
+        let turn = format!("M{} {y} a26 23 0 1 0 52 0 a26 23 0 1 0 -52 0 Z", x - 26.0);
+        let node = svg.add(
+            group,
+            "path",
+            &[
+                ("d", &turn),
+                ("transform", &format!("rotate({angle:.1} {x:.1} {y:.1})")),
+                ("fill", &person.hair_color),
+            ],
+        );
+        // The seam between the turns, which a style without outlines keeps.
+        let seam = svg.copy(node);
+        svg.set_all(
+            seam,
+            &[("fill", &"none"), ("stroke", &INK), ("stroke-width", &6)],
+        );
+        let shine = format!("M{} {} q14 -9 28 0", x - 14.0, y - 4.0);
+        let light = svg.add(
+            group,
+            "path",
+            &[
+                ("d", &shine),
+                ("fill", &"none"),
+                ("stroke", &"#ffdfae"),
+                ("stroke-width", &7),
+                ("opacity", &0.45),
+            ],
+        );
+        svg.before(light, &[seam]);
+    }
+}
+
 /// Hair that lies before the shoulders, in portrait units, for the cuts that have it.
 pub(super) fn draw_fall(svg: &mut Svg, fall: Node, person: &Person) {
     // The parting is on the left of the picture when `part_side` is 1; a single plait lies on the other side.
@@ -127,9 +181,34 @@ pub(super) fn draw_fall(svg: &mut Svg, fall: Node, person: &Person) {
         Cut::TwinBraids => &[-1.0, 1.0],
         _ => &[],
     };
+    let group = svg.layer("g", "plaits", &[]);
+    svg.append(fall, &[group]);
     for &side in sides {
         let line = place(side);
-        plait(svg, fall, person, &line);
-        tuft(svg, fall, person, &line.line);
+        plait(svg, group, person, &line);
+        tuft(svg, group, person, &line.line);
     }
+}
+
+/// Take the plaits out of the picture and leave what else lies before the shoulders.
+pub(super) fn hide_plaits(svg: &mut Svg, fall: Node) {
+    if let Some(group) = svg.find(fall, "plaits") {
+        svg.set(group, "display", "none");
+    }
+}
+
+/// The plaited end of a beard.
+pub(super) fn draw_beard_plait(svg: &mut Svg, group: Node, person: &Person) {
+    let end = Plait {
+        line: [
+            [200.0, 506.0],
+            [200.0, 540.0],
+            [200.0, 572.0],
+            [200.0, 604.0],
+        ],
+        width: [50.0, 36.0],
+        turns: 4,
+    };
+    plait(svg, group, person, &end);
+    tuft(svg, group, person, &end.line);
 }

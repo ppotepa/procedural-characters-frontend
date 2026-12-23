@@ -44,6 +44,7 @@ fn filled(svg: &mut Svg, parent: Node, name: &str, d: &str, fill: &str) {
 
 fn draw_nose(svg: &mut Svg, nose: Node, person: &Person) {
     let a = &person.anatomy;
+    let bridge_shape = super::shape::clamped(person.face.shape).bridge;
     let width = (if a.wide { 1.17 } else { 0.96 }) * (0.42 + 0.65 * a.nose_size);
     let turn = if a.nose_flip { -1.0 } else { 1.0 };
     svg.clear(nose);
@@ -113,24 +114,59 @@ fn draw_nose(svg: &mut Svg, nose: Node, person: &Person) {
         "#492926",
     );
     part(svg, nose, None, "M-5 21 Q0 25 5 21", Paint::Line(0.67));
+    if bridge_shape > 0.05 {
+        // A hump high on the bridge and a tip that hangs.
+        part(
+            svg,
+            nose,
+            Some("nose-shape"),
+            "M4 -66 Q10 -52 26 -36 Q36 -16 28 8 Q18 24 6 28 Q18 8 14 -10 Q10 -28 0 -48Z",
+            Paint::Shade(0.32 * bridge_shape),
+        );
+        part(
+            svg,
+            nose,
+            Some("nose-shape"),
+            "M-22 16 Q0 58 22 16 Q0 30 -22 16Z",
+            Paint::Shade(0.45 * bridge_shape),
+        );
+    } else if bridge_shape < -0.05 {
+        // A turned-up tip shows its nostrils and catches the light.
+        part(
+            svg,
+            nose,
+            Some("nose-shape"),
+            "M-30 14 Q-18 0 -6 14 Q-18 26 -30 14Z M30 14 Q18 0 6 14 Q18 26 30 14Z",
+            Paint::Shade(-0.5 * bridge_shape),
+        );
+        part(
+            svg,
+            nose,
+            Some("nose-shape"),
+            "M-18 -10 Q0 -30 18 -10 Q0 4 -18 -10Z",
+            Paint::Light,
+        );
+    }
 }
 
 pub(super) fn draw_features(svg: &mut Svg, nose: Node, ears: [Node; 2], person: &Person) {
     draw_nose(svg, nose, person);
     let face = &person.face;
+    let out = super::shape::clamped(face.shape).ears;
     for (ear, side) in ears.into_iter().zip([-1.0, 1.0]) {
         svg.clear(ear);
         // A bob covers the ears.
         if person.base_cut() == Cut::Bob {
             continue;
         }
-        let x = 200.0 + side * (120.0 + 30.0 * face.fatness - 6.0);
+        let x = 200.0 + side * (120.0 + 30.0 * face.fatness - 6.0 + 13.0 * out);
         svg.set(
             ear,
             "transform",
             format_args!(
-                "translate({x} 326) scale({side} {})",
-                0.85 + face.ear_size * 0.15
+                "translate({x} 326) scale({side} 1) rotate({}) scale({})",
+                11.0 * out,
+                (0.85 + face.ear_size * 0.15) * (1.0 + 0.3 * out)
             ),
         );
         svg.add(

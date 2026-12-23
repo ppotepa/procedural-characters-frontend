@@ -1,6 +1,7 @@
-//! Crown, band and brim surfaces of the six hats. The crown is a closed dome above the head.
+//! Crown, band and brim surfaces of the hats that are made on a block. The crown is a closed dome above the head.
 use super::head::Head;
 use super::mesh::{smooth, Mesh};
+use super::wraps;
 use crate::character::Hat;
 use crate::material_ids as material;
 use std::f64::consts::{PI, TAU};
@@ -62,8 +63,14 @@ fn shape(hat: Hat) -> Shape {
             brim: Brim::Front, brim_x: 8.0, brim_z: 57.0, brim_y: 222.0, pitch: 7.0, ..PLAIN },
         Hat::Fedora => Shape { top: 47.0, base: 173.0, rx: 151.0, rz: 155.0, round: 0.82, band: 32.0, front_drop: 4.0,
             brim: Brim::Full, brim_x: 50.0, brim_z: 64.0, brim_y: 211.0, pitch: 3.0, sag: -13.0, ..PLAIN },
-        // `stand_in` lets none of the others come here.
-        _ => PLAIN,
+        Hat::FeltCap => Shape { top: 34.0, base: 188.0, rx: 144.0, rz: 152.0, round: 0.62, band: 36.0, front_drop: 4.0, tilt: 48.0, ..PLAIN },
+        Hat::Brimmed => Shape { top: 90.0, base: 188.0, rx: 144.0, rz: 152.0, round: 0.84, band: 18.0, front_drop: 4.0,
+            brim: Brim::Full, brim_x: 100.0, brim_z: 92.0, brim_y: 226.0, pitch: -14.0, sag: 6.0, ..PLAIN },
+        Hat::Straw => Shape { top: 62.0, base: 178.0, rx: 140.0, rz: 150.0, round: 0.45, band: 30.0, front_drop: 4.0,
+            brim: Brim::Full, brim_x: 132.0, brim_z: 105.0, brim_y: 222.0, pitch: -16.0, sag: 14.0, ..PLAIN },
+        Hat::Helmet => Shape { top: 40.0, base: 196.0, rx: 144.0, rz: 154.0, round: 0.72, band: 24.0, front_drop: 4.0, ..PLAIN },
+        // The cloth ones are not made on a block.
+        Hat::Coif | Hat::Kerchief | Hat::Headscarf | Hat::Hood => PLAIN,
     }
 }
 
@@ -75,8 +82,12 @@ pub(super) fn hair_cuff(hat: Hat) -> f64 {
         Hat::Beret | Hat::FlatCap => 205.0,
         Hat::Bucket => 183.0,
         Hat::Fedora => 202.0,
-        // `stand_in` lets none of the others come here.
-        _ => 203.0,
+        Hat::FeltCap => 206.0,
+        Hat::Brimmed => 205.0,
+        Hat::Straw => 196.0,
+        Hat::Helmet => 212.0,
+        Hat::Coif | Hat::Headscarf | Hat::Hood => 196.0,
+        Hat::Kerchief => 228.0,
     }
 }
 
@@ -153,7 +164,6 @@ impl Fit {
             Hat::Beanie => {
                 extra = bell * (2.5 * (16.0 * a).sin() + 3.0 * (4.0 * a + 5.0 * v).sin());
             }
-            // `stand_in` lets none of the others come here.
             _ => {}
         }
         [
@@ -194,7 +204,21 @@ fn between(a: [f64; 3], b: [f64; 3], t: f64) -> [f64; 3] {
     std::array::from_fn(|i| a[i] + (b[i] - a[i]) * t)
 }
 
-pub(super) fn add_hat(mesh: &mut Mesh, head: &Head, hat: Hat) {
+/// The bar before the nose of a helmet.
+fn nose_guard(mesh: &mut Mesh, head: &Head, top: f64) {
+    mesh.grid(material::HAT, 8, 20, |u, v| {
+        let t = 2.0 * u - 1.0;
+        let y = top + (head.nose.y + 6.0 - top) * v;
+        let x = head.nose.x + 13.0 * t;
+        [x, y, head.depth(x, y) + 11.0 - 6.0 * t * t]
+    });
+}
+
+pub(super) fn add_hat(mesh: &mut Mesh, head: &Head, hat: Hat, part_side: f64) {
+    if matches!(hat, Hat::Coif | Hat::Kerchief | Hat::Headscarf | Hat::Hood) {
+        wraps::add_wrap(mesh, head, hat, part_side);
+        return;
+    }
     let shape = shape(hat);
     let apex = head.profile(95.0);
     let fit = Fit {
@@ -215,6 +239,8 @@ pub(super) fn add_hat(mesh: &mut Mesh, head: &Head, hat: Hat) {
         let lower = smooth(v);
         let wave = if beanie {
             (8.0 + 1.8 * (a * 40.0).sin()) * smooth(v * 6.0)
+        } else if hat == Hat::Helmet {
+            9.0 * smooth(v * 5.0)
         } else {
             2.0 * (PI * v).sin()
         };
@@ -240,6 +266,9 @@ pub(super) fn add_hat(mesh: &mut Mesh, head: &Head, hat: Hat) {
     if matches!(hat, Hat::Cap | Hat::Beret) {
         let center = [center_x + shape.tilt, shape.top, center_z];
         mesh.oval(material::HAT, center, [8.0, 6.0, 8.0], 14);
+    }
+    if hat == Hat::Helmet {
+        nose_guard(mesh, head, shape.base + shape.band - 6.0);
     }
     if shape.brim == Brim::None {
         return;

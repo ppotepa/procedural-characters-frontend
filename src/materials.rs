@@ -1,6 +1,7 @@
 //! Linear-light material shading for the native renderer.
 use crate::material_ids;
 use crate::renderer::{dot, smoothstep, unit};
+use crate::sculpt::{self, beard_coverage, Painted};
 
 #[derive(Clone, Copy, Default)]
 pub enum Outfit {
@@ -40,6 +41,7 @@ pub struct Lighting {
     pub outfit: Outfit,
     pub hat: Hat,
     pub face: Option<FaceDetail>,
+    pub painted: Painted,
 }
 
 impl Default for Lighting {
@@ -51,6 +53,7 @@ impl Default for Lighting {
             outfit: Outfit::Plain,
             hat: Hat::Plain,
             face: None,
+            painted: Painted::default(),
         }
     }
 }
@@ -85,12 +88,12 @@ fn srgb(value: f32) -> u8 {
     (encoded * 255.0).round() as u8
 }
 
-fn hash([x, y]: [f32; 2]) -> f32 {
+pub(crate) fn hash([x, y]: [f32; 2]) -> f32 {
     let value = (x * 127.1 + y * 311.7).sin() * 43_758.547;
     value - value.floor()
 }
 
-fn noise([x, y]: [f32; 2]) -> f32 {
+pub(crate) fn noise([x, y]: [f32; 2]) -> f32 {
     let [a, b] = [x.floor(), y.floor()];
     let t = smoothstep(0.0, 1.0, x - a);
     let u = smoothstep(0.0, 1.0, y - b);
@@ -100,6 +103,12 @@ fn noise([x, y]: [f32; 2]) -> f32 {
         mix(hash([a, b + 1.0]), hash([a + 1.0, b + 1.0]), t),
         u,
     ) - 0.5
+}
+
+/// The weave of any cloth, seen only close up.
+fn grain(albedo: [f32; 3], x: f32, y: f32) -> [f32; 3] {
+    let speck = hash([(x * 0.85).floor(), (y * 0.85).floor()]);
+    albedo.map(|v| v * (0.975 + 0.05 * speck))
 }
 
 /// How deep a line of age is at a point of the face, 0 to 1.
@@ -124,69 +133,6 @@ fn age_lines(face: &FaceDetail, x: f32, y: f32) -> f32 {
     0.62 * fold.max(0.85 * forehead).max(0.7 * bag)
 }
 
-fn beard_coverage(
-    guide: crate::geometry::BeardGuide,
-    local: [f32; 3],
-    rest_y: f32,
-    nose: [f32; 4],
-) -> (f32, f32) {
-    let [x, y, z] = local;
-    if rest_y <= 290.0 {
-        return (0.0, 1.0);
-    }
-    let sx = x - 200.0;
-    let x = sx.abs();
-    let index = (0.5 + sx / (2.0 * guide.half_width)).clamp(0.0, 1.0) * 48.0;
-    let j = (index.floor() as usize).min(47);
-    let mix = index - j as f32;
-    let [upper, lower] =
-        std::array::from_fn(|c| guide.lips[j][c] * (1.0 - mix) + guide.lips[j + 1][c] * mix);
-    let (above, below) = (upper - y, y - lower);
-    let clearance = (x - guide.half_width)
-        .max(0.0)
-        .hypot(above.max(below).max(0.0));
-    let margin = smoothstep(0.8, 4.2, clearance);
-    let u = 128.0 * sx.atan2((z + 28.0).max(1.0));
-    let patch = noise([u * 0.047, rest_y * 0.047]);
-    let tuft = noise([u * 0.194, rest_y * 0.194]);
-    let fleck = hash([
-        ((0.83 * u - 0.56 * rest_y) * 1.17).floor(),
-        ((0.56 * u + 0.83 * rest_y) * 1.17).floor(),
-    ]) - 0.5;
-    let irregular = patch * 14.0 + tuft * 6.0 + fleck * 3.0;
-    let edge = 437.0 - 0.0045 * x * x - 0.000000106 * x.powi(4);
-    let mut jaw = smoothstep(-14.0, 14.0, rest_y - edge + irregular);
-    let hollow = smoothstep(6.0, 21.0, x) * (1.0 - smoothstep(26.0, 52.0, x));
-    jaw *= 1.0 - 0.77 * hollow * (1.0 - smoothstep(1.0, 22.0, below));
-    if guide.style == 2 {
-        let taper = 1.0 - smoothstep(428.0, 485.0, rest_y);
-        jaw *= 1.0 - smoothstep(19.0, 44.0, x - 18.0 * taper + irregular * 0.65);
-    } else {
-        jaw = jaw.max(smoothstep(92.0, 120.0, x) * smoothstep(300.0, 331.0, rest_y));
-    }
-    let nasal = (sx + 200.0 - nose[0]).abs() / nose[2].max(0.1);
-    let base = 19.0 * nose[3] - 7.0 * smoothstep(15.0, 29.0, nasal);
-    let guard = (y - nose[1] - base).max(nasal - 26.0);
-    let moustache = smoothstep(0.0, 3.2, above)
-        * (1.0 - smoothstep(11.0, 23.0, above + irregular * 0.46))
-        * (1.0 - smoothstep(0.65, 1.13, x / guide.half_width.max(23.0) + tuft * 0.08))
-        * (0.69 + 0.31 * smoothstep(0.0, 8.0, x));
-    let coverage = moustache.max(jaw)
-        * margin
-        * smoothstep(0.0, 3.5, guard + tuft * 1.6)
-        * smoothstep(-30.0, 7.0, z)
-        * smoothstep(290.0, 340.0, rest_y);
-    let density = match guide.style {
-        2 => 0.87,
-        3 => 0.38,
-        _ => 0.93,
-    };
-    (
-        coverage * (density * (1.0 + 0.26 * patch + 0.27 * tuft + 0.25 * fleck)).clamp(0.0, 1.0),
-        1.0 + 0.28 * tuft + 0.49 * fleck,
-    )
-}
-
 pub(crate) fn shade(
     surface: Surface,
     lighting: Lighting,
@@ -209,6 +155,7 @@ pub(crate) fn shade(
         outfit,
         hat,
         face,
+        painted,
     } = lighting;
     let mut albedo = pigments[kind as usize].map(linear);
     let ndl = dot(normal, key);
@@ -234,8 +181,8 @@ pub(crate) fn shade(
         (
             36.0,
             match kind {
-                material_ids::FABRIC => 0.014,
-                material_ids::HAIR => 0.035,
+                material_ids::FABRIC | material_ids::OVER | material_ids::NECK => 0.014,
+                material_ids::HAIR | material_ids::PLAIT => 0.035,
                 _ => 0.043,
             },
         )
@@ -295,6 +242,13 @@ pub(crate) fn shade(
                         albedo = albedo.map(|v| v * (1.0 - strength));
                     }
                 }
+                if part == 1 {
+                    let hair = pigments[material_ids::HAIR as usize].map(linear);
+                    albedo = sculpt::scalp(painted, [x, y, z], albedo, hair);
+                }
+                if let Some(face) = face.filter(|_| part == 1 && z > -32.0) {
+                    albedo = sculpt::marks(painted, face.eyes, [x, y], albedo);
+                }
                 if let Some((face, guide)) = face
                     .and_then(|face| face.beard.map(|guide| (face, guide)))
                     .filter(|_| part == 1 && z > -32.0)
@@ -327,15 +281,40 @@ pub(crate) fn shade(
                     }
                     Outfit::Plain => {}
                 }
-                albedo = albedo
-                    .map(|v| v * (0.975 + 0.05 * hash([(x * 0.85).floor(), (y * 0.85).floor()])));
+                if part == 0 {
+                    let accent = pigments[material_ids::TRIM as usize].map(linear);
+                    let leather = matches!(
+                        painted.outfit,
+                        Some(crate::character::Outfit::Jerkin | crate::character::Outfit::Mail)
+                    );
+                    if !leather {
+                        albedo = sculpt::cloth(painted.weave, x, seam, albedo, accent);
+                    }
+                    let skin = pigments[material_ids::SKIN as usize].map(linear);
+                    let (worn, steel) = sculpt::garment(painted, [x, y], albedo, accent, skin);
+                    albedo = worn;
+                    shine += steel * spec.powi(12) * exposed;
+                }
+                albedo = grain(albedo, x, y);
             }
+            material_ids::OVER => {
+                let accent = pigments[material_ids::TRIM as usize].map(linear);
+                albedo = grain(sculpt::over(painted.over, [x, y], albedo, accent), x, y);
+            }
+            material_ids::NECK => albedo = grain(albedo, x, y),
+            material_ids::FUR => {
+                let tuft = noise([x * 0.11, y * 0.11]);
+                let hair = noise([x * 0.4 + 3.0 * tuft, y * 0.17]);
+                albedo = albedo.map(|v| v * (1.0 + 0.42 * tuft + 0.2 * hair));
+                shine *= 0.2;
+            }
+            material_ids::TEETH if part != 2 => albedo = grain(albedo, x, y),
             material_ids::TEETH => {
                 albedo = albedo
                     .map(|v| v * 0.94 * (1.0 - 0.47 * smoothstep(12.0, 38.0, (x - 200.0).abs())));
                 shine *= 0.36;
             }
-            material_ids::HAIR => {
+            material_ids::HAIR | material_ids::PLAIT => {
                 let [u, v] = [x + z * 0.51, y - z * 0.24];
                 let clump = noise([u * 0.052, v * 0.052]);
                 let strand = noise([u * 0.57 + clump * 3.0, v * 0.095]);
@@ -362,9 +341,13 @@ pub(crate) fn shade(
                     }
                     _ => 1.0,
                 };
+                let pattern = pattern * sculpt::hat_paint(painted.hat, [x, y, z]);
                 albedo = albedo.map(|v| {
                     v * pattern * (0.97 + 0.06 * hash([(x * 1.1).floor(), (y * 1.1).floor()]))
                 });
+                if painted.hat == Some(crate::character::Hat::Helmet) {
+                    shine = (0.12 * spec.powi(12) + 0.3 * spec.powi(70)) * exposed;
+                }
             }
             _ => {}
         }
@@ -529,31 +512,4 @@ fn iris_reflection_moves_with_gaze() {
         &pigments,
     );
     assert!(reflected[0] > shifted[0]);
-}
-
-#[test]
-fn beard_respects_lips_and_distinguishes_stubble_density() {
-    let guide = crate::geometry::BeardGuide {
-        style: 1,
-        skin_columns: 4,
-        rest_y: 250.0,
-        step_y: 2.0,
-        half_width: 40.0,
-        lips: [[378.0, 393.0]; 49],
-    };
-    let nose = [200.0, 342.0, 1.0, 1.0];
-    assert_eq!(
-        beard_coverage(guide, [200.0, 385.0, 100.0], 385.0, nose).0,
-        0.0
-    );
-    let point = [225.0, 465.0, 80.0];
-    let full = beard_coverage(guide, point, 465.0, nose).0;
-    let stubble = beard_coverage(
-        crate::geometry::BeardGuide { style: 3, ..guide },
-        point,
-        465.0,
-        nose,
-    )
-    .0;
-    assert!(full > stubble && stubble > 0.0);
 }

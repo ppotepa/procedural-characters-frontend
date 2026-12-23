@@ -224,8 +224,10 @@ impl Shading {
             Some(Hat::FlatCap) => 49.0,
             Some(Hat::Beret) => 25.0,
             Some(Hat::Beanie) => 17.0,
-            // `stand_in` lets none of the others come here.
-            Some(_) | None => 0.0,
+            Some(Hat::Brimmed | Hat::Straw) => 70.0,
+            Some(Hat::Helmet) => 40.0,
+            Some(Hat::FeltCap) => 20.0,
+            Some(Hat::Coif | Hat::Kerchief | Hat::Headscarf | Hat::Hood) | None => 0.0,
         };
         let brim = hat.map(|_| {
             let fall = [(0.0, 1.0), (0.35, 0.86), (0.7, 0.35), (1.0, 0.0)];
@@ -274,7 +276,7 @@ impl Shading {
             mouth,
         );
         let mut painted = svg.all(nose, "path");
-        painted.retain(|n| !svg.is_layer(*n, "nostrils"));
+        painted.retain(|n| !svg.is_layer(*n, "nostrils") && !svg.is_layer(*n, "nose-shape"));
         Self {
             shadow,
             lamp,

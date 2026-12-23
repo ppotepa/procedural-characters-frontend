@@ -1,5 +1,6 @@
 //! Headwear: a few designs made of one fabric gradient, panels, stitches and highlights.
 use super::dom::{Node, Svg};
+use super::village_hats;
 use crate::character::{Color, Hat, Person};
 
 const INK: &str = "#382622";
@@ -8,18 +9,18 @@ const SHADOW: [f64; 3] = [34.0, 27.0, 35.0];
 const PANEL: [f64; 3] = [32.0, 25.0, 34.0];
 
 /// The group of one hat and the colours its parts are painted with.
-struct Cloth<'a> {
+pub(super) struct Cloth<'a> {
     svg: &'a mut Svg,
     node: Node,
-    fill: String,
+    pub(super) fill: String,
     panel: Color,
-    shadow: Color,
-    light: Color,
+    pub(super) shadow: Color,
+    pub(super) light: Color,
     trim: Color,
 }
 
 impl Cloth<'_> {
-    fn outlined(&mut self, d: &str, fill: &str) {
+    pub(super) fn outlined(&mut self, d: &str, fill: &str) {
         self.svg.add(
             self.node,
             "path",
@@ -32,17 +33,17 @@ impl Cloth<'_> {
             ],
         );
     }
-    fn fabric(&mut self, d: &str) {
+    pub(super) fn fabric(&mut self, d: &str) {
         let fill = self.fill.clone();
         self.outlined(d, &fill);
     }
-    fn panel(&mut self, d: &str) {
+    pub(super) fn panel(&mut self, d: &str) {
         self.outlined(d, &self.panel.to_string());
     }
-    fn shaded(&mut self, d: &str) {
+    pub(super) fn shaded(&mut self, d: &str) {
         self.outlined(d, &self.shadow.to_string());
     }
-    fn line(&mut self, d: &str, stroke: &str, opacity: f64, width: f64) -> Node {
+    pub(super) fn line(&mut self, d: &str, stroke: &str, opacity: f64, width: f64) -> Node {
         self.svg.add(
             self.node,
             "path",
@@ -56,18 +57,18 @@ impl Cloth<'_> {
             ],
         )
     }
-    fn stitch(&mut self, d: &str, opacity: f64, width: f64) {
+    pub(super) fn stitch(&mut self, d: &str, opacity: f64, width: f64) {
         self.line(d, INK, opacity, width);
     }
     fn dashed(&mut self, d: &str, opacity: f64, width: f64, dash: &str) {
         let node = self.line(d, INK, opacity, width);
         self.svg.set(node, "stroke-dasharray", dash);
     }
-    fn highlight(&mut self, d: &str, opacity: f64, width: f64) {
+    pub(super) fn highlight(&mut self, d: &str, opacity: f64, width: f64) {
         let light = self.light.to_string();
         self.line(d, &light, opacity, width);
     }
-    fn accent(&mut self, d: &str, opacity: f64) {
+    pub(super) fn accent(&mut self, d: &str, opacity: f64) {
         self.svg.add(
             self.node,
             "path",
@@ -193,7 +194,7 @@ pub(super) fn draw_hat(svg: &mut Svg, head: Node, person: &Person, id: &str) {
     let Some(hat) = person.hat else {
         return;
     };
-    let color = person.hat_color;
+    let color = village_hats::colour(hat, person);
     let shadow = color.mix(SHADOW, 0.36);
     let fatness = person.face.fatness.clamp(0.0, 1.0);
     let scale = (120.0 + 30.0 * fatness) / 140.0;
@@ -246,8 +247,9 @@ pub(super) fn draw_hat(svg: &mut Svg, head: Node, person: &Person, id: &str) {
         Hat::Bucket => bucket(&mut cloth),
         Hat::FlatCap => flat_cap(&mut cloth),
         Hat::Fedora => fedora(&mut cloth),
-        // `stand_in` lets none of the others come here.
-        _ => {}
+        other => {
+            village_hats::draw(&mut cloth, other, person);
+        }
     }
     svg.append(head, &[node]);
 }

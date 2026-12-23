@@ -1,5 +1,6 @@
 //! Portable portrait geometry produced by the WebGL mesh builder.
 use crate::material_ids;
+use crate::sculpt::Painted;
 #[derive(Clone, Copy, Debug)]
 pub struct Vertex {
     pub position: [f32; 3],
@@ -34,6 +35,9 @@ fn vector(bytes: &mut &[u8]) -> Result<[f32; 3], &'static str> {
     Ok([scalar(bytes)?, scalar(bytes)?, scalar(bytes)?])
 }
 
+/// The number of pigments a record holds.
+const RECORDED: usize = material_ids::NOSTRIL as usize + 1;
+
 pub struct Aperture {
     pub half_width: f32,
     pub edges: Vec<[f32; 2]>,
@@ -67,6 +71,8 @@ pub struct Appearance {
     pub seed: f32,
     pub eye_guides: Option<[EyeGuide; 2]>,
     pub beard: Option<BeardGuide>,
+    /// Not in the byte format: a decoded record has none of it.
+    pub painted: Painted,
 }
 
 pub struct Geometry {
@@ -151,12 +157,16 @@ pub fn decode_record(mut bytes: &[u8]) -> Result<Geometry, &'static str> {
         None
     };
     let appearance = if version >= 3 {
+        // The format has the materials up to the nostril; no record holds cloth of a later one.
         let (colors, rest) = bytes
-            .split_first_chunk::<{ 3 * material_ids::COUNT }>()
+            .split_first_chunk::<{ 3 * RECORDED }>()
             .ok_or("truncated pigments")?;
         bytes = rest;
-        let pigments =
-            std::array::from_fn(|i| [colors[i * 3], colors[i * 3 + 1], colors[i * 3 + 2]]);
+        let pigments = std::array::from_fn(|i| {
+            colors
+                .get(3 * i..3 * i + 3)
+                .map_or([0; 3], |c| [c[0], c[1], c[2]])
+        });
         let [outfit, hat, clay, freckles] = word(&mut bytes)?;
         if outfit > 3 || hat > 4 || clay > 1 || freckles > 1 {
             return Err("invalid appearance flags");
@@ -231,6 +241,7 @@ pub fn decode_record(mut bytes: &[u8]) -> Result<Geometry, &'static str> {
             seed,
             eye_guides,
             beard,
+            painted: Painted::default(),
         })
     } else {
         None

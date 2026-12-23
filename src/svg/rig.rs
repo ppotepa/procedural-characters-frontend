@@ -1,7 +1,10 @@
 //! Builds the layered tree of a portrait and moves it.
-use super::accessories::{add_beard, add_glasses, BeardFit, GlassesLight};
+use super::accessories::{add_glasses, GlassesLight};
+use super::age;
 use super::base::draw_base;
+use super::beards::{add_beard, BeardFit};
 use super::bust::draw_bust;
+use super::cuts::draw_scalp;
 use super::details::Details;
 use super::dom::{Node, Svg};
 use super::eye::{add_rig_eyes, draw_rig_eyes, EyeParts};
@@ -9,12 +12,17 @@ use super::features::draw_features;
 use super::geometry::{Geometry, GeometryParts};
 use super::hair::custom_hair;
 use super::hats::draw_hat;
+use super::life;
+use super::marks::{draw_bandage, draw_skin_marks};
 use super::materials::{MaterialParts, Materials};
+use super::plaits::hide_plaits;
 use super::shading::{Shading, ShadingParts};
+use super::shape;
+use super::specks::{add_freckles, grain_path};
 use super::style::Style;
+use super::village_hats::cover_hair;
 use super::Eye;
-use crate::character::{random_source, Beard, Cut, Identity, Person, Pose};
-use std::fmt::Write;
+use crate::character::{Beard, Cut, Identity, Person, Pose};
 
 #[derive(Clone, Debug)]
 pub struct Options {
@@ -94,7 +102,6 @@ pub struct Portrait {
 fn fitted(source: &Person, options: &Options) -> Person {
     let a = &source.anatomy;
     let mut person = source.clone();
-    super::stand_in::stand_in(&mut person);
     person.identity = Identity {
         spacing: a.eye_half_span - 60.0,
         eye_y: a.eye_y * 1.25,
@@ -113,60 +120,10 @@ fn fitted(source: &Person, options: &Options) -> Person {
     person.beard = options
         .beard
         .unwrap_or(person.beard.filter(|_| options.hair));
+    shape::fit(&mut person);
+    age::fit(&mut person);
+    life::fit(&mut person);
     person
-}
-
-/// A fixed field of specks, the same for everyone.
-fn grain_path() -> String {
-    let mut state = 193_u32;
-    let mut sample = || {
-        state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
-        f64::from(state) / 4_294_967_296.0
-    };
-    let mut d = String::new();
-    for _ in 0..360 {
-        let x = (50.0 + sample() * 300.0).round();
-        let y = (100.0 + sample() * 400.0).round();
-        let size = if sample() < 0.76 { 2 } else { 4 };
-        let _ = write!(d, "M{x} {y}h{size}v{size}h-{size}z");
-    }
-    d
-}
-
-fn add_freckles(svg: &mut Svg, surface: Node, person: &Person) {
-    let mut random = random_source(&format!("freckles/{}", person.identity.phase));
-    let mut dots: [Vec<String>; 3] = Default::default();
-    for sign in [-1.0, 1.0] {
-        let count = 18 + (random.next() * 27.0) as usize;
-        for i in 0..count {
-            let distance = if i < 6 {
-                random.next() * 48.0
-            } else {
-                38.0 + (random.next() + random.next()) * 35.0
-            };
-            let x = 200.0 + sign * distance;
-            let y = 349.0
-                + person.identity.eye_y * 0.55
-                + (random.next() + random.next() - 1.0) * 31.0
-                + distance * 0.15;
-            let r = 0.65 + random.next().powi(2) * 1.85;
-            dots[(random.next() * 3.0) as usize]
-                .push(format!("M{x:.1} {y:.1}a{r:.2} {r:.2} 0 1 0 .1 0Z"));
-        }
-    }
-    let marks = svg.layer("g", "freckles", &[]);
-    for (i, paths) in dots.iter().enumerate() {
-        svg.add(
-            marks,
-            "path",
-            &[
-                ("d", &paths.join(" ")),
-                ("fill", &"#54261c"),
-                ("opacity", &(0.105 + i as f64 * 0.066)),
-            ],
-        );
-    }
-    svg.append(surface, &[marks]);
 }
 
 fn add_creases(svg: &mut Svg, person: &Person) -> Creases {
@@ -245,8 +202,11 @@ impl Portrait {
             svg.set(root, "height", size);
         }
 
-        let base = draw_base(svg, &person, id);
+        let base = draw_base(svg, &person);
         draw_bust(svg, base.neck, base.shirt, &person, id);
+        age::draw_neck(svg, base.neck, &person);
+        life::draw_shoulders(svg, base.shirt, &person);
+        age::grey_brows(svg, base.brows, source.hair_color, &person);
         draw_features(svg, base.nose, base.ears, &person);
         let placed = svg.text(base.nose, "transform");
         svg.set(
@@ -305,8 +265,12 @@ impl Portrait {
         if person.freckles {
             add_freckles(svg, surface, &person);
         }
+        draw_scalp(svg, surface, &person);
+        age::draw_skin(svg, surface, &person);
+        life::draw_skin(svg, surface, &person);
+        draw_skin_marks(svg, surface, &person);
         svg.after(base.skin, &[clip, surface]);
-        let beard = add_beard(svg, surface, &person, id);
+        let beard = add_beard(svg, surface, [base.hair, silhouette], &person, id);
 
         let eyes = add_rig_eyes(
             svg,
@@ -319,14 +283,20 @@ impl Portrait {
         );
         let lips = svg.layer("g", "mouth", &[]);
         svg.replace(base.mouth, lips);
+        let [wide, tall] = shape::lips(person.face.shape);
         svg.set(
             lips,
             "transform",
             format_args!(
-                "translate({} {mouth_y}) scale({mouth_width} 1) translate({} 0)",
-                MOUTH[0], -MOUTH[0]
+                "translate({} {}) scale({} {tall}) translate({} {})",
+                MOUTH[0],
+                MOUTH[1] + mouth_y,
+                mouth_width * wide,
+                -MOUTH[0],
+                -MOUTH[1]
             ),
         );
+        life::pale_lips(svg, lips, &person);
         let strokes = svg
             .descendants(root)
             .into_iter()
@@ -356,10 +326,21 @@ impl Portrait {
             &person,
             id,
         );
+        life::draw_face(svg, base.hair, base.ears, &person);
+        life::draw_hair(svg, base.hair, &person);
         let anchors = [eyes[0].anchor, eyes[1].anchor];
         let glasses = add_glasses(svg, base.hair, surface, &person, anchors, eye_width);
+        draw_bandage(svg, head, &person);
         draw_hat(svg, head, &person, id);
+        cover_hair(
+            svg,
+            &person,
+            base.shirt,
+            [head, base.hair, base.hair_back, base.hair_fall],
+            id,
+        );
         let details = Details::new(svg, &eyes, lips, &person, id);
+        shape::colour_lips(svg, lips, &person);
         let defs = svg.create("defs", &[]);
         svg.prepend(root, defs);
         let shading = Shading::new(
@@ -391,6 +372,8 @@ impl Portrait {
             &person,
             id,
         );
+        age::recede(svg, base.hair, defs, &person, id);
+        age::temples(svg, base.hair, source.hair_color, &person, id);
         // Filled shapes carry drawn contours; open paths are expression, seams and frames.
         let contours = svg
             .descendants(root)
@@ -407,7 +390,7 @@ impl Portrait {
         if !options.hair {
             svg.set(base.hair, "display", "none");
             svg.set(base.hair_back, "display", "none");
-            svg.set(base.hair_fall, "display", "none");
+            hide_plaits(svg, base.hair_fall);
         }
 
         let mut portrait = Self {
@@ -417,7 +400,14 @@ impl Portrait {
             hair_fall: base.hair_fall,
             swings: matches!(
                 person.cut,
-                Cut::Long | Cut::Waves | Cut::Bob | Cut::Ponytail
+                Cut::Long
+                    | Cut::Waves
+                    | Cut::Bob
+                    | Cut::Ponytail
+                    | Cut::Ringlets
+                    | Cut::CentrePart
+                    | Cut::HalfUp
+                    | Cut::HighTail
             ),
             shirt: base.shirt,
             neck: base.neck,
@@ -493,6 +483,11 @@ impl Portrait {
         let Self {
             svg, person, style, ..
         } = self;
+        // Old lids hang lower at rest and a child's eyes are wider.
+        let pose = &Pose {
+            lids: pose.lids - 22.0 * person.aging.lids + 14.0 * person.aging.youth,
+            ..*pose
+        };
         let i = &person.identity;
         let blink = pose.blink;
         let transform = format!(
@@ -550,19 +545,22 @@ impl Portrait {
                 (i.mouth_width + i.nose_width) * 0.5
             ),
         );
-        let depth = |value: f64| style.creases * (value / 100.0).clamp(0.0, 0.8);
+        let old = style.age.max(person.aging.lines);
+        let depth = |value: f64| {
+            let depth = style.creases.max(person.aging.lines);
+            depth * (value / 100.0).clamp(0.0, 0.8)
+        };
         let c = &self.creases;
         for (node, value) in [
-            (c.forehead, pose.brow.max(style.age * 70.0)),
+            (c.forehead, pose.brow.max(old * 70.0)),
             (c.frown, -pose.worry - pose.brow.min(0.0) * 0.6),
             (
                 c.squint,
-                (pose.cheek * 0.7 + (-pose.lids).max(0.0) * 0.4 + blink * 24.0)
-                    .max(style.age * 60.0),
+                (pose.cheek * 0.7 + (-pose.lids).max(0.0) * 0.4 + blink * 24.0).max(old * 60.0),
             ),
             (
                 c.folds,
-                (pose.smile * 0.72 + pose.cheek * 0.24).max(style.age * 80.0),
+                (pose.smile * 0.72 + pose.cheek * 0.24).max(old * 80.0),
             ),
         ] {
             svg.set(node, "opacity", depth(value));

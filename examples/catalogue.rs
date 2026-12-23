@@ -1,17 +1,20 @@
 //! Every variant of one feature side by side, at the size a small game portrait has, and how far each is from its
 //! nearest neighbour: `catalogue <flat|solid> <feature> <out.png> [scale] [only,these,names]`.
 //!
-//! Features: cut, hat, beard, outfit, weave, over, neck, mark, years. The sheet shows the same row of variants for a
+//! Features: cut, hat, beard, outfit, weave, over, neck, mark, years, shape (each pair compared end to end). The sheet shows the same row of variants for a
 //! man, a woman and a heavier man. A pixel is changed when its channels differ by more than 48 in sum.
 use procedural_characters::character::*;
 use procedural_characters::Window;
 
 const SIZE: [usize; 2] = [42, 60];
 const GROUND: [u32; 3] = [196, 180, 150];
-const ACROSS: usize = 9;
+const ACROSS: usize = 10;
 
 /// A name and the change it makes to a person.
 type Variant = (String, Box<dyn Fn(&mut Person)>);
+
+/// Sets one choice of the features.
+type End = fn(&mut Shape, f64);
 
 fn variant(name: &str, change: impl Fn(&mut Person) + 'static) -> Variant {
     (name.to_owned(), Box::new(change))
@@ -139,6 +142,26 @@ fn variants(feature: &str) -> Option<(f64, Vec<Variant>)> {
             ];
             all.extend([Soot, Flour, Clay, Sawdust, Ink, Soil].map(dirt));
             (10.0, all)
+        }
+        "shape" => {
+            let of = |name: &str, set: End, end: f64| {
+                variant(&format!("{name}{end:+}"), move |p| {
+                    // A short cut, so that no hair hides the ears.
+                    p.cut = Cut::Crop;
+                    set(&mut p.face.shape, end)
+                })
+            };
+            let all: [(&str, End); 5] = [
+                ("bridge", |s, v| s.bridge = v),
+                ("lips", |s, v| s.lips = v),
+                ("tilt", |s, v| s.eye_tilt = v),
+                ("chin", |s, v| s.chin = v),
+                ("ears", |s, v| s.ears = v),
+            ];
+            let ends = all
+                .into_iter()
+                .flat_map(|(name, set)| [-1.0, 1.0].map(|end| of(name, set, end)));
+            (10.0, ends.collect())
         }
         "years" => {
             let of = |years: u32| {
@@ -297,7 +320,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             })
             .collect();
         for (i, picture) in pictures.iter().enumerate() {
-            for (j, other) in pictures.iter().enumerate().filter(|(j, _)| *j != i) {
+            let rival = |j: usize| j != i && (feature != "shape" || j / 2 == i / 2);
+            for (j, other) in pictures.iter().enumerate().filter(|(j, _)| rival(*j)) {
                 let gap = changed(picture, other);
                 if gap < nearest[i].0 {
                     nearest[i] = (gap, format!("{} ({})", all[j].0, who.name));
