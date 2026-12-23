@@ -18,6 +18,8 @@ pub(super) struct Scalp<'a> {
     pub front_y: f64,
     pub temple: f64,
     pub offset: f64,
+    /// How far the hairline has gone back.
+    pub recede: f64,
 }
 
 impl Scalp<'_> {
@@ -25,7 +27,15 @@ impl Scalp<'_> {
         self.cut.is_tied()
     }
 
+    /// The lower boundary of the hair at an angle from the front.
     pub fn edge(&self, a: f64) -> f64 {
+        // Two bays open at the temples, with a point left between them.
+        let turn = a.sin().atan2(a.cos()).abs();
+        let gone = self.recede * (70.0 * bump(turn - 0.55, 0.3) + 16.0 * bump(turn, 0.25));
+        self.whole_edge(a) - gone
+    }
+
+    fn whole_edge(&self, a: f64) -> f64 {
         if let Some(line) = own_line(self.cut, a) {
             // The hairline of a receding head is two smooth bays.
             let ragged = if self.cut == Cut::Receding { 0.0 } else { 3.0 };

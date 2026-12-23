@@ -44,7 +44,7 @@ pub(super) fn colour_lips(svg: &mut Svg, mouth: Node, person: &Person) {
     }
     let skin = person.skin.0.map(f64::from);
     let (toward, share) = if lips > 0.0 {
-        ([136.0, 30.0, 46.0], 0.75 * lips)
+        ([skin[0] * 0.62, skin[1] * 0.45, skin[2] * 0.46], 0.7 * lips)
     } else {
         (skin, -0.55 * lips)
     };

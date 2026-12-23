@@ -1,8 +1,12 @@
 //! The pigment of every material for one person.
+use super::years::{brow_color, greyed, hair_color, lip_color, pale, strength};
 use crate::character::{Color, Hat, Neckwear, Over, Person};
 use crate::material_ids as material;
 
 pub(super) fn pigments(person: &Person, clay: bool) -> [[u8; 3]; material::COUNT] {
+    let hair = hair_color(person);
+    let pallor = strength(person.marks.pallor);
+    let skin = pale(person.skin, pallor);
     std::array::from_fn(|index| {
         let id = index as u8;
         if clay {
@@ -10,11 +14,13 @@ pub(super) fn pigments(person: &Person, clay: bool) -> [[u8; 3]; material::COUNT
             return Color::hex(if dark { 0x706d69 } else { 0xc4c0b9 }).0;
         }
         let color = match id {
-            material::SKIN => person.skin,
+            material::SKIN => skin,
             material::SCLERA => Color::hex(0xd5cec2),
             material::IRIS => person.iris_color,
             material::PUPIL => Color::hex(0x211a1b),
-            material::BROW | material::HAIR => person.hair_color,
+            material::BROW => brow_color(person),
+            material::HAIR => hair,
+            material::GREYS => greyed(person.hair_color, 0.8),
             material::CREASE => Color::hex(0x55322c),
             material::WET => Color::hex(0xb97768),
             material::FABRIC => person.top,
@@ -44,17 +50,18 @@ pub(super) fn pigments(person: &Person, clay: bool) -> [[u8; 3]; material::COUNT
                 _ => person.wear.neck_color,
             },
             // Every other lobe of a plait catches the light, on black hair too.
-            material::PLAIT => toward(person.hair_color, 0xc29a72, 0.36),
+            material::PLAIT => toward(hair, 0xc29a72, 0.36),
             material::FUR => Color::hex(0xb89a6a),
             _ => Color::hex(0x8f7461),
         };
         // Lips take some of the skin tone.
         if id == material::UPPER || id == material::LOWER {
-            std::array::from_fn(|i| {
+            let tinted = Color(std::array::from_fn(|i| {
                 let tone = f64::from(color.0[i]) / 255.0;
                 let skin = f64::from(person.skin.0[i]) / 255.0;
                 ((tone * 0.62 + skin * 0.38) * 255.0).round() as u8
-            })
+            }));
+            pale(lip_color(tinted, person), pallor).0
         } else {
             color.0
         }

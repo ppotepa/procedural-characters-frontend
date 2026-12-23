@@ -172,8 +172,15 @@ pub(super) fn add_hanging(
             } else {
                 14.0 * (phase + a * 6.0 + around * 15.0).sin()
             } * smooth((t - 0.7) / 0.3);
-            let full = if waves { 30.0 * arc } else { 0.0 };
-            let outward = width + 20.0 * depth + 10.0 * arc + wave + curl + full;
+            // A bob hugs the head more than hair that falls further.
+            let spread = if bob {
+                0.35
+            } else if waves {
+                0.93
+            } else {
+                1.0
+            };
+            let outward = spread * (width + 20.0 * depth + 10.0 * arc) + wave + curl;
             let x = 200.0 + sn * (radius + outward);
             let z = -10.0
                 + cs * (153.0 + outward * 0.9)

@@ -6,17 +6,18 @@ use crate::character::Pose;
 use crate::material_ids as material;
 use std::f64::consts::PI;
 
-fn ear(mesh: &mut Mesh, head: &Head, side: f64) {
+fn ear(mesh: &mut Mesh, head: &Head, side: f64, out: f64) {
     // A depressed concha surrounded by an outer helix, with a soft earlobe.
     let y0 = head.eyes[usize::from(side > 0.0)].y + 22.0;
     let edge = head.profile(y0);
-    let x0 = edge.center + side * (edge.width + 1.5);
+    let x0 = edge.center + side * (edge.width + 1.5 + 9.0 * out);
+    let size = 1.0 + 0.18 * out;
     let z0 = edge.side + 3.0;
     let local = |x: f64, y: f64, z: f64| {
         [
-            x0 + side * (x * 0.76 + z * 0.65 - y * 0.12),
-            y0 + y,
-            z0 + z * 0.76 - x * 0.65,
+            x0 + side * size * (x * (0.76 + 0.22 * out) + z * 0.65 - y * 0.12),
+            y0 + size * y,
+            z0 + size * (z * 0.76 - x * (0.65 - 0.4 * out)),
         ]
     };
     mesh.grid(material::SKIN, 44, 32, |u, v| {
@@ -76,10 +77,10 @@ fn lining_width(b: Bounds) -> f64 {
     ((b.bottom - b.top) * 0.12).min(1.55 * b.w)
 }
 
-pub(super) fn add_features(mesh: &mut Mesh, head: &Head, pose: &Pose, lips: &Lips) {
+pub(super) fn add_features(mesh: &mut Mesh, head: &Head, pose: &Pose, lips: &Lips, ears: f64) {
     let (nose, mouth) = (head.nose, head.mouth);
     for sign in [-1.0, 1.0] {
-        ear(mesh, head, sign);
+        ear(mesh, head, sign, ears);
         mesh.grid(material::NOSTRIL, 24, 5, |u, v| {
             let a = 2.0 * PI * u;
             let x = nose.x + sign * (12.0 + 6.6 * v * a.cos()) * nose.width;

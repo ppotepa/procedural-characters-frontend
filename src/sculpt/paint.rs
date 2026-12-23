@@ -1,7 +1,8 @@
 //! What is painted on the cloth and the skin rather than built: weaves, the details of over-clothes and the
 //! marks on a face. Everything is placed by the rest position, so that it stays put when the body moves.
 use super::bust;
-use crate::character::{Cut, Hat, Outfit, Over, Person, Weave};
+use super::years::strength;
+use crate::character::{Cut, Dirt, Hat, Outfit, Over, Person, Weave};
 use std::f32::consts::TAU;
 
 /// The choices of a person that the renderer paints.
@@ -21,6 +22,20 @@ pub struct Painted {
     pub outfit: Option<Outfit>,
     /// Half the width of the neckline and how far it drops in front.
     pub neck: [f32; 2],
+    /// The shares of age.
+    pub lines: f32,
+    pub lids: f32,
+    pub cheeks: f32,
+    pub cords: f32,
+    /// Strengths of the marks of life.
+    pub rings: f32,
+    pub hollow: f32,
+    pub flush: f32,
+    pub wet: f32,
+    pub dirt: f32,
+    pub dirt_kind: Option<Dirt>,
+    /// The person's own place for strewn specks.
+    pub seed: f32,
 }
 
 impl Painted {
@@ -45,6 +60,17 @@ impl Painted {
                 let ring = bust::frame(person).ring;
                 [ring.collar as f32, ring.drop as f32]
             },
+            lines: person.aging.lines as f32,
+            lids: person.aging.lids as f32,
+            cheeks: person.aging.cheeks as f32,
+            cords: person.aging.neck as f32,
+            rings: strength(person.marks.rings) as f32,
+            hollow: strength(person.marks.hollow) as f32,
+            flush: strength(person.marks.flush) as f32,
+            wet: strength(person.marks.wet) as f32,
+            dirt: strength(person.marks.dirt) as f32,
+            dirt_kind: Some(person.marks.dirt_kind),
+            seed: person.identity.phase as f32,
         }
     }
 }
@@ -153,51 +179,6 @@ pub(crate) fn over(
         }
         Some(Over::Waistcoat) | None => albedo,
     }
-}
-
-/// The distance from a point to a stroke from `a` to `b`, and how far along it the nearest point lies.
-fn stroke([x, y]: [f32; 2], a: [f32; 2], b: [f32; 2]) -> (f32, f32) {
-    let [dx, dy] = [b[0] - a[0], b[1] - a[1]];
-    let t = (((x - a[0]) * dx + (y - a[1]) * dy) / (dx * dx + dy * dy)).clamp(0.0, 1.0);
-    ((x - a[0] - t * dx).hypot(y - a[1] - t * dy), t)
-}
-
-/// The scar and the bruise on the skin of a face with these eyes.
-pub(crate) fn marks(
-    painted: Painted,
-    eyes: [[f32; 2]; 2],
-    at: [f32; 2],
-    mut albedo: [f32; 3],
-) -> [f32; 3] {
-    let [x, y] = at;
-    if painted.bruise > 0.0 {
-        // On the cheek away from the scar.
-        let right = painted.side > 0.0;
-        let [_, ey] = eyes[usize::from(right)];
-        let middle = 200.0 + painted.side * 68.0;
-        let d = ((x - middle) / 38.0).hypot((y - ey - 42.0) / 25.0);
-        let t = (0.45 + 0.55 * painted.bruise) * (2.6 - 2.6 * d).clamp(0.0, 0.88);
-        albedo = mix(albedo, [0.12, 0.028, 0.1], t);
-    }
-    if painted.scar > 0.0 {
-        let side = painted.side;
-        let half = 18.0 + 42.0 * painted.scar;
-        let lean = side * half * 0.3;
-        let middle = 200.0 - side * 62.0;
-        let (distance, along) = stroke(
-            at,
-            [middle - lean, 385.0 - half],
-            [middle + lean, 385.0 + half],
-        );
-        let taper = 1.0 - 0.45 * (2.0 * along - 1.0).powi(4);
-        let strength = 0.3 + 0.7 * painted.scar;
-        // A raw rim keeps the pale line visible on pale skin.
-        let rim = inside(distance - 18.0 * taper, 4.0);
-        albedo = mix(albedo, [0.22, 0.022, 0.03], 0.85 * rim * strength);
-        let pale = mix(albedo, [0.93, 0.83, 0.8], 0.9);
-        albedo = mix(albedo, pale, inside(distance - 8.0 * taper, 4.0) * strength);
-    }
-    albedo
 }
 
 /// The shade of shorn hair on the skin of the scalp, at a rest position of the head.

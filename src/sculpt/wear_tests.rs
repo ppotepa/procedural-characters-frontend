@@ -162,3 +162,38 @@ fn every_garment_of_the_village_has_a_picture_of_its_own() {
         seen.push(next);
     }
 }
+
+#[test]
+fn age_every_mark_of_life_and_every_chosen_feature_change_the_picture() {
+    use crate::character::Dirt::*;
+    let plain = actors()[0].clone();
+    let changed = |change: &dyn Fn(&mut Person)| {
+        let mut person = plain.clone();
+        (person.aging, person.marks) = Default::default();
+        let base = picture(&person);
+        change(&mut person);
+        assert_ne!(picture(&person), base);
+    };
+    changed(&|p| p.aging.grey_temples = 0.7);
+    changed(&|p| p.aging.recede = 1.0);
+    changed(&|p| p.aging.lines = 1.0);
+    changed(&|p| p.aging.lids = 1.0);
+    changed(&|p| p.aging.cheeks = 1.0);
+    changed(&|p| p.aging.neck = 1.0);
+    changed(&|p| p.aging.youth = 1.0);
+    changed(&|p| p.marks.pallor = 0.3);
+    changed(&|p| p.marks.rings = 0.3);
+    changed(&|p| p.marks.hollow = 0.3);
+    changed(&|p| p.marks.flush = 0.3);
+    changed(&|p| p.marks.wet = 0.3);
+    for kind in [Soot, Flour, Clay, Sawdust, Ink, Soil] {
+        changed(&|p| (p.marks.dirt, p.marks.dirt_kind) = (0.3, kind));
+    }
+    for end in [-1.0, 1.0] {
+        changed(&|p| p.face.shape.bridge = end);
+        changed(&|p| p.face.shape.lips = end);
+        changed(&|p| p.face.shape.eye_tilt = end);
+        changed(&|p| p.face.shape.chin = end);
+        changed(&|p| p.face.shape.ears = end);
+    }
+}

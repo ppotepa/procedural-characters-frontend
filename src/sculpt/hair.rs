@@ -97,7 +97,10 @@ pub(super) fn add_hair(mesh: &mut Mesh, head: &Head, person: &Person, under_hat:
     let _ = (rand(), rand());
     let (phase, sign) = (person.hair_phase, person.part_side);
     let part = sign * (if cut == Cut::SidePart { 0.45 } else { 0.06 } + rand() * 0.41);
-    let lift = (0.78 + rand() * 0.43)
+    // Wet hair lies flat.
+    let wet = 1.0 - 0.45 * person.marks.wet.min(1.0);
+    let lift = wet
+        * (0.78 + rand() * 0.43)
         * match cut {
             Cut::Buzz => 4.0,
             Cut::Curls => 40.0,
@@ -152,6 +155,11 @@ pub(super) fn add_hair(mesh: &mut Mesh, head: &Head, person: &Person, under_hat:
         front_y,
         temple,
         offset,
+        recede: if hat.is_none() && shows_hairline(cut) {
+            person.aging.recede
+        } else {
+            0.0
+        },
     };
     mesh.grid(material::HAIR, if buzz { 192 } else { 160 }, 52, |u, v| {
         scalp.shell(TAU * (u - 0.5), v, 1.0, 0.0)
@@ -170,6 +178,13 @@ pub(super) fn add_hair(mesh: &mut Mesh, head: &Head, person: &Person, under_hat:
     );
     if !shaped {
         add_fine(mesh, &scalp, &mut rand);
+    }
+    let greys = person.aging.grey_temples * (1.0 - person.aging.grey / 0.75).max(0.0);
+    if greys > 0.05 && hat.is_none() && cut != Cut::Undercut {
+        add_greys(mesh, &scalp, greys);
+    }
+    if person.marks.wet > 0.0 && hat.is_none() && !buzz {
+        add_wet(mesh, &scalp);
     }
     if buzz {
         return;
@@ -226,12 +241,81 @@ pub(super) fn add_hair(mesh: &mut Mesh, head: &Head, person: &Person, under_hat:
             add_fall(mesh, &scalp, fall);
         }
         Cut::HalfUp => {
-            add_back(mesh, 196.0, 610.0);
+            add_back(mesh, 174.0, 610.0);
             if bare {
                 add_knot(mesh, [200.0, 78.0, -35.0], 54.0);
             }
         }
         _ => {}
+    }
+}
+
+/// Cuts short and loose enough to show the hairline going back.
+fn shows_hairline(cut: Cut) -> bool {
+    use Cut::*;
+    matches!(
+        cut,
+        Crop | Buzz | SidePart | Pixie | Curls | CloseCurls | Undercut
+    )
+}
+
+/// Grey comes first to the temples: a few thin strands that fall with the hair from the upper temple to
+/// before and above the ears.
+fn add_greys(mesh: &mut Mesh, scalp: &Scalp, share: f64) {
+    let out = if matches!(scalp.cut, Cut::Bob | Cut::Long | Cut::Waves) {
+        16.0
+    } else {
+        3.5
+    };
+    let first = mesh.part.vertices.len();
+    for side in [-1.0, 1.0] {
+        let count = (2.0 + 2.0 * share).round() as u32;
+        for i in 0..count {
+            let k = f64::from(i);
+            let lock = Lock {
+                width: 3.4,
+                depth: 2.5,
+                weight: 0.0,
+                phase: k,
+                rows: 12,
+                cols: 6,
+            };
+            strand(mesh, lock, |t| {
+                let a = side * (1.0 + 0.14 * k + 0.16 * t);
+                let v = 0.68 + 0.05 * (k % 3.0) + 0.3 * t;
+                scalp.shell(a, v.min(0.97), 1.0, out)
+            });
+        }
+    }
+    for vertex in &mut mesh.part.vertices[first..] {
+        vertex.material = material::GREYS;
+    }
+}
+
+/// Wet hair falls onto the forehead in a few strings.
+fn add_wet(mesh: &mut Mesh, scalp: &Scalp) {
+    for i in 0..6 {
+        let a = -0.62 + 0.25 * f64::from(i) + 0.03 * f64::from(i % 2);
+        // Where the cut leaves the forehead bare there is nothing to fall.
+        let edge = scalp.edge(a);
+        if edge < 150.0 || matches!(scalp.cut, Cut::Tonsure | Cut::Forelock) {
+            continue;
+        }
+        let from = scalp.root(a, edge - 30.0);
+        let lock = Lock {
+            width: 7.0,
+            depth: 4.0,
+            weight: 0.0,
+            phase: f64::from(i),
+            rows: 14,
+            cols: 6,
+        };
+        let drop = 46.0 + 14.0 * f64::from(i % 3);
+        strand(mesh, lock, |t| {
+            let y = from[1] + drop * t;
+            let x = from[0] + 7.0 * (5.0 * t).sin();
+            [x, y, scalp.head.depth(x, y) + 6.0]
+        });
     }
 }
 

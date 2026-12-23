@@ -12,6 +12,7 @@ mod hats;
 mod head;
 mod jaw;
 mod lips;
+mod marks;
 mod mesh;
 mod over;
 mod paint;
@@ -20,6 +21,7 @@ mod skin;
 mod wear_tests;
 mod whiskers;
 mod wraps;
+mod years;
 
 use crate::character::{Beard, Hat, Person, Pose};
 use crate::geometry::{Aperture, Appearance, BeardGuide, EyeGuide, Geometry, Part};
@@ -28,9 +30,10 @@ use eyes::Orbit;
 pub(crate) use garments::garment;
 use head::Head;
 use lips::{Lips, LIP_SEGMENTS};
+pub(crate) use marks::{marks, Spot};
 use mesh::{mix, Mesh};
 pub use paint::Painted;
-pub(crate) use paint::{cloth, hat as hat_paint, marks, over, scalp};
+pub(crate) use paint::{cloth, hat as hat_paint, over, scalp};
 use std::f64::consts::PI;
 pub(crate) use whiskers::beard_coverage;
 
@@ -80,7 +83,8 @@ const SKIN: usize = 1;
 const FACE: usize = 2;
 
 impl Sculpture {
-    pub fn new(person: &Person, options: &SculptOptions) -> Self {
+    pub fn new(source: &Person, options: &SculptOptions) -> Self {
+        let person = &years::fitted(source);
         let mut body = Mesh::new(options.detail);
         let mantle = person.hat.filter(|_| options.extras);
         bust::add_bust(&mut body, person, mantle);
@@ -152,6 +156,11 @@ fn face(
     pose: &Pose,
     options: &SculptOptions,
 ) -> ([Part; 2], Aperture, Appearance) {
+    // Old lids come down, a child's eyes are wide open.
+    let pose = &Pose {
+        lids: pose.lids - 22.0 * person.aging.lids + 14.0 * person.aging.youth,
+        ..*pose
+    };
     // Brow planes move the skin in steps of two.
     let planes = Pose {
         brow: (pose.brow * 0.5 + 0.5).floor() * 2.0,
@@ -165,7 +174,7 @@ fn face(
     let lips = Lips::new(&head, person, pose);
     let mut face = Mesh::new(options.detail);
     eyes::add_eyes(&mut face, &head, person, pose, &orbits);
-    features::add_features(&mut face, &head, pose, &lips);
+    features::add_features(&mut face, &head, pose, &lips, years::shape_of(person).ears);
     let style = options
         .beard
         .unwrap_or(if options.hair { person.beard } else { None });

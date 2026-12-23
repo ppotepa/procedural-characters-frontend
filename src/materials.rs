@@ -1,7 +1,7 @@
 //! Linear-light material shading for the native renderer.
 use crate::material_ids;
 use crate::renderer::{dot, smoothstep, unit};
-use crate::sculpt::{self, beard_coverage, Painted};
+use crate::sculpt::{self, beard_coverage, Painted, Spot};
 
 #[derive(Clone, Copy, Default)]
 pub enum Outfit {
@@ -111,26 +111,35 @@ fn grain(albedo: [f32; 3], x: f32, y: f32) -> [f32; 3] {
     albedo.map(|v| v * (0.975 + 0.05 * speck))
 }
 
+/// The paint of what falls on a person, off the skin.
+fn dusted(
+    painted: Painted,
+    face: &FaceDetail,
+    spot: Spot,
+    at: [f32; 2],
+    albedo: [f32; 3],
+) -> [f32; 3] {
+    sculpt::marks(painted, face.eyes, face.nose, spot, at, albedo)
+}
+
 /// How deep a line of age is at a point of the face, 0 to 1.
 fn age_lines(face: &FaceDetail, x: f32, y: f32) -> f32 {
     let line = |distance: f32, width: f32| (-(distance / width).powi(2)).exp();
-    let [ex, ey] = face.eyes[usize::from(x >= 200.0)];
+    let [_, ey] = face.eyes[usize::from(x >= 200.0)];
     let [nx, ny, nw, _] = face.nose;
     let aside = (x - 200.0).abs();
     let forehead = (0..3)
         .map(|k| {
             let level = ey - 60.0 - 15.0 * k as f32 - 3.0 * (aside / 24.0).cos();
-            line(y - level, 2.6)
+            line(y - level, 4.6)
         })
         .fold(0.0, f32::max)
         * (1.0 - smoothstep(38.0, 68.0, aside));
     let along = (y - ny) / 56.0;
-    let fold = line((x - nx).abs() - 25.0 * nw - 19.0 * along, 3.4)
+    let fold = line((x - nx).abs() - 25.0 * nw - 19.0 * along, 5.2)
         * smoothstep(-0.05, 0.12, along)
         * (1.0 - smoothstep(0.85, 1.05, along));
-    let bag = line(y - (ey + 25.0 - ((x - ex) / 9.0).powi(2)), 2.6)
-        * (1.0 - smoothstep(15.0, 25.0, (x - ex).abs()));
-    0.62 * fold.max(0.85 * forehead).max(0.7 * bag)
+    0.74 * fold.max(0.9 * forehead)
 }
 
 pub(crate) fn shade(
@@ -182,7 +191,7 @@ pub(crate) fn shade(
             36.0,
             match kind {
                 material_ids::FABRIC | material_ids::OVER | material_ids::NECK => 0.014,
-                material_ids::HAIR | material_ids::PLAIT => 0.035,
+                material_ids::HAIR | material_ids::PLAIT | material_ids::GREYS => 0.035,
                 _ => 0.043,
             },
         )
@@ -223,8 +232,9 @@ pub(crate) fn shade(
                     });
                     albedo =
                         std::array::from_fn(|i| albedo[i] * (1.0 - 0.24 * socket) * pigment[i]);
-                    if creases > 0.0 && part == 1 {
-                        let line = creases * age_lines(&face, x, y) * front;
+                    let old = creases.max(painted.lines);
+                    if old > 0.0 && part == 1 {
+                        let line = old * age_lines(&face, x, y) * front;
                         albedo = albedo.map(|v| v * (1.0 - line));
                     }
                     if face.freckles && flush > 0.05 {
@@ -246,8 +256,14 @@ pub(crate) fn shade(
                     let hair = pigments[material_ids::HAIR as usize].map(linear);
                     albedo = sculpt::scalp(painted, [x, y, z], albedo, hair);
                 }
-                if let Some(face) = face.filter(|_| part == 1 && z > -32.0) {
-                    albedo = sculpt::marks(painted, face.eyes, [x, y], albedo);
+                let spot = match part {
+                    0 => Some(Spot::Neck),
+                    1 => Some(Spot::Face),
+                    _ if (x - 200.0).abs() > 110.0 => Some(Spot::Ear),
+                    _ => None,
+                };
+                if let Some((face, spot)) = face.zip(spot).filter(|_| z > -32.0 || part != 1) {
+                    albedo = sculpt::marks(painted, face.eyes, face.nose, spot, [x, y], albedo);
                 }
                 if let Some((face, guide)) = face
                     .and_then(|face| face.beard.map(|guide| (face, guide)))
@@ -295,11 +311,18 @@ pub(crate) fn shade(
                     albedo = worn;
                     shine += steel * spec.powi(12) * exposed;
                 }
+                if let Some(face) = face {
+                    albedo = dusted(painted, &face, Spot::Cloth, [x, y], albedo);
+                }
                 albedo = grain(albedo, x, y);
             }
             material_ids::OVER => {
                 let accent = pigments[material_ids::TRIM as usize].map(linear);
-                albedo = grain(sculpt::over(painted.over, [x, y], albedo, accent), x, y);
+                albedo = sculpt::over(painted.over, [x, y], albedo, accent);
+                if let Some(face) = face {
+                    albedo = dusted(painted, &face, Spot::Cloth, [x, y], albedo);
+                }
+                albedo = grain(albedo, x, y);
             }
             material_ids::NECK => albedo = grain(albedo, x, y),
             material_ids::FUR => {
@@ -314,7 +337,7 @@ pub(crate) fn shade(
                     .map(|v| v * 0.94 * (1.0 - 0.47 * smoothstep(12.0, 38.0, (x - 200.0).abs())));
                 shine *= 0.36;
             }
-            material_ids::HAIR | material_ids::PLAIT => {
+            material_ids::HAIR | material_ids::PLAIT | material_ids::GREYS => {
                 let [u, v] = [x + z * 0.51, y - z * 0.24];
                 let clump = noise([u * 0.052, v * 0.052]);
                 let strand = noise([u * 0.57 + clump * 3.0, v * 0.095]);
@@ -322,7 +345,16 @@ pub(crate) fn shade(
                 shine = (0.009 * spec.powi(11) + 0.022 * spec.powi(52))
                     * exposed
                     * (1.0 + 0.32 * clump + 0.42 * strand);
+                // Wet hair hangs in strings and catches the light sharply.
+                if painted.wet > 0.0 {
+                    let string = smoothstep(0.2, 0.8, (u * 0.21 + clump * 2.0).sin());
+                    albedo = albedo.map(|v| v * (1.0 - 0.35 * painted.wet * string));
+                    shine += 0.16 * painted.wet * spec.powi(40) * exposed * (1.0 - string);
+                }
                 rim *= 0.67;
+                if let Some(face) = face {
+                    albedo = dusted(painted, &face, Spot::Hair, [x, y], albedo);
+                }
             }
             material_ids::HAT => {
                 let a = (x - 200.0).atan2(z + 9.0);

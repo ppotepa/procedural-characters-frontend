@@ -59,12 +59,23 @@ impl<'a> Lips<'a> {
             * (1.0 - lip.bite)
             * (1.0 - lip.rounding)
             * (1.0 - lip.closure);
+        // Thin lips are flat and narrow, full ones stand tall.
+        let choice = super::years::shape_of(person).lips;
+        let [wide, tall] = if choice > 0.0 {
+            [0.2, 0.7]
+        } else {
+            [0.1, 0.55]
+        };
         Self {
-            half: lip.half * head.mouth.scale,
+            half: lip.half * head.mouth.scale * (1.0 + wide * choice),
             head,
             offset: head.mouth.y - 436.0,
             stretch,
-            puff: fullness * stretch * (1.0 - 0.28 * lip.closure) * (1.0 + 0.18 * lip.rounding),
+            puff: (1.0 + tall * choice)
+                * fullness
+                * stretch
+                * (1.0 - 0.28 * lip.closure)
+                * (1.0 + 0.18 * lip.rounding),
             open: unit(lip.gap / 42.0),
             raise,
             nose_base: head.nose.y + 20.0 * head.nose.length,

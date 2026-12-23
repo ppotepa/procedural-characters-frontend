@@ -141,9 +141,12 @@ pub(super) fn frame(person: &Person) -> Frame {
         Build::Athletic => 0.0,
         Build::Stocky => 1.0,
     };
-    let neck = 61.0 + build * 7.0 + rand() * 5.0;
-    let collar = 94.0 + build * 7.0;
-    let shoulder = 333.0 + build * 17.0 + rand() * 12.0;
+    // A child is narrow in the shoulders, and an old neck is thin.
+    let (young, old) = (person.aging.youth, person.aging.neck);
+    let thin = 1.0 - 0.18 * young - 0.14 * old;
+    let neck = (61.0 + build * 7.0 + rand() * 5.0) * thin;
+    let collar = (94.0 + build * 7.0) * (1.0 - 0.12 * young);
+    let shoulder = (333.0 + build * 17.0 + rand() * 12.0) * (1.0 - 0.2 * young);
     let drop = 46.0 + rand() * 15.0;
     Frame {
         ring: Neckring { collar, drop },
@@ -187,7 +190,7 @@ pub(super) fn add_bust(mesh: &mut Mesh, person: &Person, hat: Option<Hat>) {
         stations: [
             [collar, 87.0, 526.0, drop],
             [collar + 34.0, 99.0, 537.0, drop - 3.0],
-            [214.0, 119.0, 559.0, 42.0],
+            [214.0 * (shoulder / 340.0).min(1.0), 119.0, 559.0, 42.0],
             [shoulder - 57.0, 132.0, 581.0, 34.0],
             [shoulder - 19.0, 142.0, 622.0, 27.0],
             [shoulder - 4.0, 149.0, 685.0, 22.0],
