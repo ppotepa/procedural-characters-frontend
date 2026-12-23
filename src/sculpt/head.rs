@@ -145,8 +145,8 @@ impl Head {
     }
 
     /// Sample the skin grid and attach every later `depth` lookup to it.
-    pub fn attach_skin(&mut self) {
-        let surface = SkinSurface::new(|u, v| self.point(u, v));
+    pub fn attach_skin(&mut self, detail: f64) {
+        let surface = SkinSurface::new(detail, |u, v| self.point(u, v));
         self.skin = Some(surface);
     }
 

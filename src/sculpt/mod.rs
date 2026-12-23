@@ -29,6 +29,8 @@ pub struct SculptOptions {
     /// `None` is the person's own beard, which goes with the hair.
     pub beard: Option<Option<Beard>>,
     pub clay: bool,
+    /// The share of the steps of every grid: 1 is whole, 0.5 is enough for a picture 100 pixels wide.
+    pub detail: f64,
 }
 
 impl Default for SculptOptions {
@@ -38,44 +40,115 @@ impl Default for SculptOptions {
             extras: true,
             beard: None,
             clay: false,
+            detail: 1.0,
         }
     }
 }
 
 /// Build the whole portrait: body, skin, facial details, hair and accessories, in that order.
 pub fn sculpt(person: &Person, pose: &Pose, options: &SculptOptions) -> Geometry {
-    let mut body = Mesh::new();
-    bust::add_bust(&mut body, person);
+    let mut solid = Sculpture::new(person, options);
+    solid.draw(pose);
+    solid.record
+}
 
+/// The solid portrait of one person, the counterpart of [`crate::svg::Portrait`]: what does not move with the face is
+/// built once, and a pose builds the rest again.
+pub struct Sculpture {
+    person: Person,
+    options: SculptOptions,
+    camera: View,
+    pose: Pose,
+    record: Geometry,
+}
+
+/// The places in [`Geometry::parts`].
+const SKIN: usize = 1;
+const FACE: usize = 2;
+
+impl Sculpture {
+    pub fn new(person: &Person, options: &SculptOptions) -> Self {
+        let mut body = Mesh::new(options.detail);
+        bust::add_bust(&mut body, person);
+        // Hair and accessories are fitted to the head at rest.
+        let rest = Head::new(person, &Pose::default());
+        let mut hair = Mesh::new(options.detail);
+        if options.hair {
+            let under_hat = options.extras && person.hat.is_some();
+            hair::add_hair(&mut hair, &rest, person, under_hat);
+        }
+        let mut accessories = Mesh::new(options.detail);
+        if options.extras {
+            glasses::add_glasses(&mut accessories, &rest, person);
+            if let Some(hat) = person.hat {
+                hats::add_hat(&mut accessories, &rest, hat);
+            }
+        }
+        let empty = || Mesh::new(1.0).part;
+        let mut solid = Self {
+            person: person.clone(),
+            options: *options,
+            camera: View::default(),
+            pose: Pose::default(),
+            record: Geometry {
+                parts: vec![body.part, empty(), empty(), hair.part, accessories.part],
+                aperture: None,
+                appearance: None,
+            },
+        };
+        solid.draw(&Pose::default());
+        solid
+    }
+
+    /// Where the portrait is seen from and how it is lit, before the pose turns the head.
+    pub fn set_camera(&mut self, camera: View) {
+        self.camera = camera;
+    }
+
+    pub fn geometry(&self) -> &Geometry {
+        &self.record
+    }
+
+    /// Take the pose. For eyes that meet the camera whatever way the head is turned, give the pose the target of
+    /// [`contact_target`].
+    pub fn draw(&mut self, pose: &Pose) {
+        let (face, aperture, appearance) = face(&self.person, pose, &self.options);
+        let [skin, features] = face;
+        self.record.parts[SKIN] = skin;
+        self.record.parts[FACE] = features;
+        self.record.aperture = Some(aperture);
+        self.record.appearance = Some(appearance);
+        self.pose = *pose;
+    }
+
+    /// The pixels of a window of the picture, straight RGBA. A window shows what the same window of the vector
+    /// portrait shows, as far as the two agree.
+    pub fn paint(&self, window: &crate::svg::View) -> Vec<u8> {
+        crate::renderer::render_window(&self.record, window, self.camera.with_pose(&self.pose))
+            .expect("the camera and the window are finite")
+    }
+}
+
+/// The parts that move with the face, and the guides the renderer shades them from.
+fn face(
+    person: &Person,
+    pose: &Pose,
+    options: &SculptOptions,
+) -> ([Part; 2], Aperture, Appearance) {
     // Brow planes move the skin in steps of two.
     let planes = Pose {
         brow: (pose.brow * 0.5 + 0.5).floor() * 2.0,
         ..*pose
     };
     let mut head = Head::new(person, &planes);
-    head.attach_skin();
+    head.attach_skin(options.detail);
     let orbits = head
         .eyes
         .map(|anchor| Orbit::new(&head, anchor, person, pose));
     let lips = Lips::new(&head, person, pose);
-    let mut face = Mesh::new();
+    let mut face = Mesh::new(options.detail);
     eyes::add_eyes(&mut face, &head, person, pose, &orbits);
     features::add_features(&mut face, &head, pose, &lips);
-
-    // Hair and accessories are fitted to the head at rest.
-    let rest = Head::new(person, &Pose::default());
-    let mut hair = Mesh::new();
-    if options.hair {
-        let under_hat = options.extras && person.hat.is_some();
-        hair::add_hair(&mut hair, &rest, person, under_hat);
-    }
-    let mut accessories = Mesh::new();
-    if options.extras {
-        glasses::add_glasses(&mut accessories, &rest, person);
-        if let Some(hat) = person.hat {
-            hats::add_hat(&mut accessories, &rest, hat);
-        }
-    }
 
     let half_width = lips.half as f32;
     let mouth: [lips::Bounds; LIP_SEGMENTS + 1] =
@@ -124,22 +197,19 @@ pub fn sculpt(person: &Person, pose: &Pose, options: &SculptOptions) -> Geometry
         eye_guides: Some(eye_guides),
         beard,
     };
-    let skin_part = skin.map_or_else(
-        || Mesh::new().part,
+    let skin = skin.map_or_else(
+        || Mesh::new(1.0).part,
         |skin| Part {
             vertices: skin.part.vertices.clone(),
             indices: skin.part.indices.clone(),
             flexibility: Vec::new(),
         },
     );
-    Geometry {
-        parts: vec![body.part, skin_part, face.part, hair.part, accessories.part],
-        aperture: Some(Aperture {
-            half_width,
-            edges: edges.to_vec(),
-        }),
-        appearance: Some(appearance),
-    }
+    let aperture = Aperture {
+        half_width,
+        edges: edges.to_vec(),
+    };
+    ([skin, face.part], aperture, appearance)
 }
 
 /// The point both eyes must look at to meet the camera, for [`Pose::target`].
@@ -213,6 +283,52 @@ mod tests {
             assert_eq!(
                 first.parts[3].flexibility.len(),
                 first.parts[3].vertices.len()
+            );
+        }
+    }
+
+    #[test]
+    fn a_pose_taken_and_left_is_the_portrait_built_at_rest() {
+        let person = &gallery("garden").unwrap()[4];
+        let options = SculptOptions {
+            detail: 0.35,
+            ..SculptOptions::default()
+        };
+        let window = crate::svg::View::whole(48);
+        let mut solid = Sculpture::new(person, &options);
+        let still = solid.paint(&window);
+        let open = Pose {
+            open: 80.0,
+            follow_yaw: 20.0,
+            ..Pose::default()
+        };
+        solid.draw(&open);
+        assert_ne!(solid.paint(&window), still);
+        solid.draw(&Pose::default());
+        assert_eq!(solid.paint(&window), still);
+    }
+
+    #[test]
+    fn both_portraits_of_a_person_fill_the_same_place_in_a_window() {
+        use crate::svg::{Options, Portrait, View};
+        let window = View {
+            x: -70.0,
+            y: 42.0,
+            width: 540.0,
+            size: [60, 60],
+        };
+        for person in &gallery("harbour").unwrap()[..6] {
+            let flat = Portrait::new(person, &Options::default()).paint(&window);
+            let solid = Sculpture::new(person, &SculptOptions::default()).paint(&window);
+            let (mut both, mut either) = (0, 0);
+            for (a, b) in flat.chunks(4).zip(solid.chunks(4)) {
+                both += usize::from(a[3] > 127 && b[3] > 127);
+                either += usize::from(a[3] > 127 || b[3] > 127);
+            }
+            assert!(
+                both * 100 > either * 80,
+                "{}: {both} of {either}",
+                person.name
             );
         }
     }

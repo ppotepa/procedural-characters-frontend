@@ -9,7 +9,7 @@ speech, emotion and idle motion. No dependencies, no browser, no Node. It is tra
 | `character` | people from a seed, four authored actors, or your own `Traits`; the `Pose` both renderers read |
 | `scene`, `speech`, `articulation`, `emotion`, `animation` | moods, spoken lines, blinks and idle motion as frames |
 | `svg` | the frontal portrait: `render` gives SVG text, `Portrait::paint` gives pixels |
-| `sculpt`, `renderer` | the mesh of a person and a CPU renderer for it |
+| `sculpt`, `renderer` | the solid portrait: `Sculpture` poses and paints like `Portrait`; a mesh and a CPU renderer for it |
 | `postfx`, `color`, `atlas` | palettes, dithers and atlases for a retro look |
 
 ```rust
@@ -22,6 +22,21 @@ portrait.set_style(&Style::NATURAL);
 portrait.draw(&Pose { smile: 40.0, ..Pose::default() });
 let svg: String = portrait.to_string();
 let rgba: Vec<u8> = portrait.paint(&View::whole(96));
+```
+
+Both portraits take the same `Person`, `Pose` and window, so a program can change one for the other:
+
+```rust
+use procedural_characters::character::{gallery, Pose};
+use procedural_characters::sculpt::{SculptOptions, Sculpture};
+use procedural_characters::{renderer, svg};
+
+let person = &gallery("garden")?[4];
+let options = SculptOptions { detail: 0.35, ..SculptOptions::default() }; // enough for a small picture
+let mut portrait = Sculpture::new(person, &options);
+portrait.set_camera(renderer::View { yaw: -18.0, shadows: true, ..renderer::View::default() });
+portrait.draw(&Pose { smile: 40.0, ..Pose::default() });
+let rgba: Vec<u8> = portrait.paint(&svg::View::whole(96));
 ```
 
 `cargo run --release --example draw_character -- garden 4 out "Radość" 400` writes one person as SVG and as a 3D

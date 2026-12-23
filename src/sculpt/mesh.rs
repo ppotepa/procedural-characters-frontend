@@ -22,11 +22,14 @@ pub(super) fn bump(x: f64, width: f64) -> f64 {
 /// Vertices are kept in single precision, so that every later lookup reads what the renderer draws.
 pub(super) struct Mesh {
     pub part: Part,
+    /// The share of the steps of every grid that is kept, for small pictures.
+    detail: f64,
 }
 
 impl Mesh {
-    pub fn new() -> Self {
+    pub fn new(detail: f64) -> Self {
         Self {
+            detail,
             part: Part {
                 vertices: Vec::new(),
                 indices: Vec::new(),
@@ -56,6 +59,7 @@ impl Mesh {
         rows: usize,
         mut position: impl FnMut(f64, f64) -> [f64; 4],
     ) {
+        let (columns, rows) = (steps(columns, self.detail), steps(rows, self.detail));
         let start = self.part.vertices.len();
         let stride = columns + 1;
         for j in 0..=rows {
@@ -139,6 +143,11 @@ impl Mesh {
             ]
         });
     }
+}
+
+/// A grid of `n` steps at the given detail: never fewer than five, so that tubes stay round.
+pub(super) fn steps(n: usize, detail: f64) -> usize {
+    ((n as f64 * detail).round() as usize).clamp(n.min(5), n)
 }
 
 fn gap(vertices: &[Vertex], a: usize, b: usize) -> f64 {

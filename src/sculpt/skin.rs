@@ -1,37 +1,43 @@
 //! The drawn skin grid as a depth lookup: lids and lips attach to the same triangles that are rendered,
 //! without repeatedly evaluating and inverting the cranial deformation.
-use super::mesh::{unit, Mesh};
+use super::mesh::{steps, unit, Mesh};
 use crate::geometry::Part;
 use crate::material_ids;
 
 const COLUMNS: usize = 176;
 const ROWS: usize = 128;
-const STRIDE: usize = COLUMNS + 1;
 
 pub(super) struct SkinSurface {
     pub part: Part,
     /// The span of each row, around its middle, in which x grows with the column.
-    left: [usize; ROWS + 1],
-    right: [usize; ROWS + 1],
+    left: Vec<usize>,
+    right: Vec<usize>,
+    rows: usize,
+    stride: usize,
 }
 
 impl SkinSurface {
-    pub fn new(point: impl FnMut(f64, f64) -> [f64; 3]) -> Self {
-        let mut mesh = Mesh::new();
-        mesh.grid(material_ids::SKIN, COLUMNS, ROWS, point);
+    pub fn new(detail: f64, point: impl FnMut(f64, f64) -> [f64; 3]) -> Self {
+        // An even number of columns keeps one on the middle of the face.
+        let columns = steps(COLUMNS / 2, detail) * 2;
+        let rows = steps(ROWS, detail);
+        let mut mesh = Mesh::new(1.0);
+        mesh.grid(material_ids::SKIN, columns, rows, point);
         let mut surface = Self {
             part: mesh.part,
-            left: [0; ROWS + 1],
-            right: [0; ROWS + 1],
+            left: vec![0; rows + 1],
+            right: vec![0; rows + 1],
+            rows,
+            stride: columns + 1,
         };
-        for j in 0..=ROWS {
-            let mut a = COLUMNS / 2;
+        for j in 0..=rows {
+            let mut a = columns / 2;
             let mut b = a;
-            let row = j * STRIDE;
+            let row = j * surface.stride;
             while a > 0 && surface.at(row + a - 1)[0] < surface.at(row + a)[0] {
                 a -= 1;
             }
-            while b < COLUMNS && surface.at(row + b + 1)[0] > surface.at(row + b)[0] {
+            while b < columns && surface.at(row + b + 1)[0] > surface.at(row + b)[0] {
                 b += 1;
             }
             surface.left[j] = a;
@@ -48,12 +54,12 @@ impl SkinSurface {
     /// facial hair material gets the undeformed row spacing.
     pub fn grid(&self) -> (usize, f64, f64) {
         let first = self.at(0)[1];
-        (STRIDE, first, self.at(STRIDE)[1] - first)
+        (self.stride, first, self.at(self.stride)[1] - first)
     }
 
     fn cell(&self, j: usize, x: f64) -> usize {
         let (mut a, mut b) = (self.left[j], self.right[j]);
-        let start = j * STRIDE;
+        let start = j * self.stride;
         while b > a + 1 {
             let i = (a + b) / 2;
             if self.at(start + i)[0] < x {
@@ -81,13 +87,13 @@ impl SkinSurface {
     }
 
     fn strip_depth(&self, j: usize, x: f64, y: f64) -> Option<f64> {
-        if j >= ROWS {
+        if j >= self.rows {
             return None;
         }
         let first = self.cell(j, x);
-        let last = self.cell(j + 1, x) - STRIDE;
+        let last = self.cell(j + 1, x) - self.stride;
         (first.min(last)..=first.max(last)).find_map(|a| {
-            let c = a + STRIDE;
+            let c = a + self.stride;
             let d = c + 1;
             self.triangle(x, y, [a, a + 1, d])
                 .or_else(|| self.triangle(x, y, [a, d, c]))
@@ -95,7 +101,7 @@ impl SkinSurface {
     }
 
     pub fn depth(&self, x: f64, y: f64, analytic: impl FnOnce(f64, f64) -> f64) -> f64 {
-        let (mut low, mut high) = (0, ROWS);
+        let (mut low, mut high) = (0, self.rows);
         while high - low > 1 {
             let j = (low + high) / 2;
             let k = self.cell(j, x);
