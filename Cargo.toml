@@ -8,11 +8,12 @@ publish = false
 [lib]
 crate-type = ["cdylib", "rlib"]
 
-# Each portrait builds without the other.
+# Each portrait and the whole figure build without the others.
 [features]
-default = ["flat", "solid"]
+default = ["flat", "solid", "figure"]
 flat = []
 solid = []
+figure = []
 
 [profile.release]
 lto = true
@@ -42,3 +43,7 @@ required-features = ["flat", "solid"]
 [[example]]
 name = "paint_people"
 required-features = ["flat"]
+
+[[example]]
+name = "draw_figure"
+required-features = ["figure"]

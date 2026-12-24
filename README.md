@@ -10,6 +10,7 @@ speech, emotion and idle motion. No dependencies, no browser, no Node. It is tra
 | `scene`, `speech`, `articulation`, `emotion`, `animation` | moods, spoken lines, blinks and idle motion as frames |
 | `svg` | the frontal portrait: `render` gives SVG text, `Portrait::paint` gives pixels |
 | `sculpt`, `renderer` | the solid portrait: `Sculpture` poses and paints like `Portrait`; a mesh and a CPU renderer for it |
+| `figure` | the whole person on a jointed skeleton: walking, working, feeling, two together; drawn as pixels, ink or a painting, flat or solid |
 | `postfx`, `color`, `atlas` | palettes, dithers and atlases for a retro look |
 
 ```rust
@@ -38,6 +39,26 @@ portrait.set_camera(renderer::View { yaw: -18.0, shadows: true, ..renderer::View
 portrait.draw(&Pose { smile: 40.0, ..Pose::default() });
 let rgba: Vec<u8> = portrait.paint(&svg::View::whole(96));
 ```
+
+A whole person moves on nineteen bones, and a style says how they are drawn. A program keeps two styles, one for portraits
+and one for figures, over shared profiles:
+
+```rust
+use procedural_characters::figure::actor::{Action, Actor};
+use procedural_characters::figure::person::{Feelings, Person};
+use procedural_characters::figure::picture::{Frame, Painter};
+use procedural_characters::figure::style::{Styles, View};
+use procedural_characters::figure::{paint, Seen};
+
+let styles = Styles::default(); // portraits in coloured ink, figures in pixels
+let (style, person, calm) = (styles.style(View::Figure), Person::someone(4), Feelings::default());
+let mut who = Actor::new(&style, &person, &calm, Action::Walk);
+who.phase = 0.3; // of a step
+let frame = Frame { width: 144, height: 134, tall: style.size, close: None };
+let picture = paint(&mut Painter::default(), &[who], 1.0, &Seen { yaw: 30.0, pitch: style.pitch }, frame);
+```
+
+`cargo run --release --example draw_figure -- wash walk out` draws six people so.
 
 `cargo run --release --example draw_character -- garden 4 out "Radość" 400` writes one person as SVG and as a 3D
 picture; `cargo run --release --example paint_people -- garden 96 out` paints twenty without a browser.

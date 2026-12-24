@@ -7,6 +7,8 @@ mod color;
 mod diffusion;
 pub mod emotion;
 mod features;
+#[cfg(feature = "figure")]
+pub mod figure;
 #[cfg(feature = "solid")]
 pub mod geometry;
 #[cfg(feature = "solid")]

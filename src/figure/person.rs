@@ -1,0 +1,281 @@
+//! Who is drawn: what a person looks like and wears, what they feel, and how they stand to another. Plain data.
+use super::style::words;
+
+words!(
+    Cut {
+        Crop "crop",
+        Buzz "buzz",
+        Bob "bob",
+        Ponytail "ponytail",
+        Waves "waves",
+        Curls "curls",
+        SidePart "sidePart",
+        Pixie "pixie",
+        Long "long",
+        Bun "bun",
+        CloseCurls "closeCurls",
+        Bowl "bowl",
+        Undercut "undercut",
+        Ringlets "ringlets",
+        CentrePart "centrePart",
+        HalfUp "halfUp",
+        HighTail "highTail",
+        Braid "braid",
+        TwinBraids "twinBraids",
+        Crown "crown",
+        LowBun "lowBun",
+        Receding "receding",
+        Tonsure "tonsure",
+        Forelock "forelock",
+        Shaved "shaved",
+    }
+);
+words!(
+    Hat {
+        None "none",
+        Coif "coif",
+        Kerchief "kerchief",
+        Headscarf "headscarf",
+        Hood "hood",
+        FeltCap "feltCap",
+        Beret "beret",
+        Brimmed "brimmed",
+        Straw "straw",
+        Helmet "helmet",
+        KettleHat "kettleHat",
+        MailCoif "mailCoif",
+        GreatHelm "greatHelm",
+        Bascinet "bascinet",
+    }
+);
+words!(
+    Beard {
+        None "none",
+        Stubble "stubble",
+        Moustache "moustache",
+        LongMoustache "longMoustache",
+        Sideburns "sideburns",
+        Goatee "goatee",
+        Trimmed "trimmed",
+        Full "full",
+        Long "long",
+        Braided "braided",
+    }
+);
+words!(
+    Outfit {
+        Tunic "tunic",
+        LacedShirt "lacedShirt",
+        Kaftan "kaftan",
+        Gown "gown",
+        Robe "robe",
+        FurCoat "furCoat",
+        Jerkin "jerkin",
+        Gambeson "gambeson",
+        Plate "plate",
+        Mail "mail",
+    }
+);
+words!(
+    /// What is worn over the clothes.
+    Over {
+        None "none",
+        Apron "apron",
+        LeatherApron "leatherApron",
+        Tabard "tabard",
+        Waistcoat "waistcoat",
+        Cloak "cloak",
+    }
+);
+words!(
+    Carry {
+        None "none",
+        Backpack "backpack",
+        Basket "basket",
+        Sack "sack",
+        Shield "shield",
+    }
+);
+words!(
+    /// What the right hand holds when no work calls for a tool.
+    Held {
+        None "none",
+        Sword "sword",
+        Knife "knife",
+        Spear "spear",
+        Bow "bow",
+    }
+);
+words!(
+    Weave {
+        Plain "plain",
+        Stripes "stripes",
+        Check "check",
+        Patches "patches",
+    }
+);
+words!(
+    Eyes {
+        Round "round",
+        Almond "almond",
+        Narrow "narrow",
+        Drooping "drooping",
+        Wide "wide",
+    }
+);
+words!(
+    Nose {
+        Straight "straight",
+        Hooked "hooked",
+        Button "button",
+        Broad "broad",
+        Long "long",
+    }
+);
+words!(
+    Mouth {
+        Plain "plain",
+        Full "full",
+        Thin "thin",
+        Smile "smile",
+        Stern "stern",
+    }
+);
+
+pub type Rgb = [u8; 3];
+const fn hex(c: u32) -> Rgb {
+    [(c >> 16) as u8, (c >> 8) as u8, c as u8]
+}
+
+macro_rules! colors {
+    ($($field:ident $plain:literal,)*) => {
+        /// The colour of everything on a person.
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+        pub struct Colors { $(pub $field: Rgb,)* }
+        impl Colors {
+            pub const PLAIN: Colors = Colors { $($field: hex($plain),)* };
+            pub const NAMES: &'static [&'static str] = &[$(stringify!($field),)*];
+            pub fn named(&mut self, name: &str) -> Option<&mut Rgb> {
+                match name { $(stringify!($field) => Some(&mut self.$field),)* _ => None }
+            }
+        }
+    };
+}
+colors! {
+    skin 0xe2b08c, hair 0x5b3a26, coat 0x4d7a5a, trousers 0x6b5a48, boots 0x4a3428, leather 0x7a4f2c, metal 0xd9b45a,
+    steel 0xaab6c0, wood 0x8a5f38, basket 0xb98a4e, straw 0xd8b365, eyes 0x2f4a6a, trim 0xd9b45a, band 0xa8483e,
+    patch 0x6a5a86, linen 0xd9cdb2, canvas 0x8f7d58, wool 0x6a5a48, felt 0x6d5638, ribbon 0x8a3a34, cloth 0x4a6c94,
+    plume 0xe9e2d0, fur 0xa98a68, cloak 0x5a3040,
+}
+
+/// What stays with a person.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Person {
+    /// 0.75 slight, 1.5 heavy.
+    pub build: f64,
+    /// Width of the shoulders, 0.85 to 1.2, and of the hips, 0.85 to 1.25, beside the rest.
+    pub shoulders: f64,
+    pub hips: f64,
+    /// In years, 16 to 85.
+    pub age: f64,
+    /// Their own way of moving: any number from 0 to 999. All that differs by chance follows from it.
+    pub gait: f64,
+    /// Skill at work, 0 to 100.
+    pub skill: f64,
+    pub brows: f64,
+    pub jawline: f64,
+    pub cheeks: f64,
+    pub chin: f64,
+    pub cut: Cut,
+    pub hat: Hat,
+    pub beard: Beard,
+    pub outfit: Outfit,
+    pub over: Over,
+    pub weave: Weave,
+    pub eyes: Eyes,
+    pub nose: Nose,
+    pub mouth: Mouth,
+    pub scar: bool,
+    pub bandage: bool,
+    pub freckles: bool,
+    pub flush: bool,
+    pub carry: Carry,
+    pub held: Held,
+    pub colors: Colors,
+}
+impl Person {
+    pub const PLAIN: Person = Person {
+        build: 1.0,
+        shoulders: 1.0,
+        hips: 1.0,
+        age: 30.0,
+        gait: 0.0,
+        skill: 60.0,
+        brows: 1.0,
+        jawline: 1.0,
+        cheeks: 1.0,
+        chin: 1.0,
+        cut: Cut::Crop,
+        hat: Hat::None,
+        beard: Beard::None,
+        outfit: Outfit::Tunic,
+        over: Over::None,
+        weave: Weave::Plain,
+        eyes: Eyes::Almond,
+        nose: Nose::Straight,
+        mouth: Mouth::Plain,
+        scar: false,
+        bandage: false,
+        freckles: false,
+        flush: false,
+        carry: Carry::None,
+        held: Held::None,
+        colors: Colors::PLAIN,
+    };
+}
+
+words!(
+    WoundPart {
+        Head "head",
+        Face "face",
+        Arm "arm",
+        Body "body",
+        Leg "leg",
+    }
+);
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Wound {
+    pub part: WoundPart,
+    pub right: bool,
+    /// 1 light, 2 middling, 3 heavy.
+    pub depth: u8,
+}
+
+/// What passes: feelings and wants, 0 to 100, and wounds.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Feelings {
+    pub anger: f64,
+    pub fear: f64,
+    pub sadness: f64,
+    pub shame: f64,
+    pub anxiety: f64,
+    pub tired: f64,
+    pub cold: f64,
+    pub hungry: f64,
+    pub wounds: Vec<Wound>,
+}
+
+/// What one person holds toward another.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Bond {
+    /// 0 to 100.
+    pub familiarity: f64,
+    /// -100 to 100, as are trust and respect.
+    pub liking: f64,
+    pub trust: f64,
+    pub respect: f64,
+    /// 0 to 100, as are the last two.
+    pub fear: f64,
+    pub hostility: f64,
+    pub resentment: f64,
+}
