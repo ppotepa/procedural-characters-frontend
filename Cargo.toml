@@ -20,6 +20,10 @@ lto = true
 strip = true
 panic = "abort"
 
+# The checks of the figure draw thousands of pictures: without optimization they take minutes.
+[profile.test]
+opt-level = 2
+
 [[example]]
 name = "bake_geometry"
 required-features = ["solid"]
@@ -46,4 +50,8 @@ required-features = ["flat"]
 
 [[example]]
 name = "draw_figure"
+required-features = ["figure"]
+
+[[example]]
+name = "parity"
 required-features = ["figure"]

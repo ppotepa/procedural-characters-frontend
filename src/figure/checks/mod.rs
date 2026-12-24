@@ -2,8 +2,8 @@
 //! one place, a thing that floats, legs that bend as no legs do, a tool that misses what it strikes.
 //!
 //! These are the measures of the mock-up in JavaScript, with its people, moments and thresholds (`check.mjs`), so that the
-//! numbers of the two can be laid side by side. Pictures are looked at from all sides, with every action: minutes without
-//! optimization, half a minute with `CARGO_PROFILE_TEST_OPT_LEVEL=2`.
+//! numbers of the two can be laid side by side. Pictures are looked at from all sides, with every action, so the tests
+//! are built with optimization (`Cargo.toml`).
 mod crowd;
 mod floating;
 mod looks;
