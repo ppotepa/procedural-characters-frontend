@@ -205,16 +205,18 @@ pub struct Body {
 impl Body {
     pub fn new(person: &Person, style: &Style) -> Self {
         let [heads, legs] = person.growth();
-        let h = 1.0 / (style.heads * heads);
-        let neck = (1.0 - h) * 0.045;
+        let bulk = style.shown(person.build, style.girth, Person::BUILD);
+        // a child of a style of big heads is not all head
+        let h = 1.0 / (style.heads * heads).max(style.heads.min(2.8));
+        let neck = (1.0 - h) * 0.045 * style.neck;
         let up = 1.0 - h - neck;
         let hip_y = up * 0.615 * legs * style.legs;
         let k = up / 0.83;
         let ankle = 0.04 * k;
         let fat = clamp((7.5 - style.heads) / 3.5, 0.0, 1.0);
-        let thick = (1.0 + 0.4 * fat) * (0.55 + 0.45 * person.build) * style.limbs;
+        let thick = (1.0 + 0.4 * fat) * (0.55 + 0.45 * bulk) * style.limbs;
         let boot = (0.122 * k + 0.012 * thick) * style.feet;
-        let (w, trunk) = ((1.0 + 0.12 * fat) * person.build, up - hip_y);
+        let (w, trunk) = ((1.0 + 0.12 * fat) * bulk, up - hip_y);
         Self {
             h,
             neck,
@@ -225,8 +227,8 @@ impl Body {
             leg: hip_y - ankle,
             thick,
             w,
-            broad: w * person.shoulders,
-            wide: w * person.hips,
+            broad: w * style.shown(person.shoulders, style.broad, Person::SHOULDERS),
+            wide: w * style.shown(person.hips, style.hip_wide, Person::HIPS),
             fall: hip_y / trunk / 1.312,
             arm: 0.336 * k,
             sole: [boot, -0.28 * boot, 0.42 * boot],

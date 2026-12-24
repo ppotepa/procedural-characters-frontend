@@ -1,7 +1,7 @@
 //! People by number, for a crowd to look at.
 use super::math::hash;
 use super::person::{
-    Beard, Carry, Colors, Cut, Eyes, Hat, Mouth, Nose, Outfit, Over, Person, Rgb, Weave,
+    Beard, Bearing, Carry, Colors, Cut, Eyes, Hat, Mouth, Nose, Outfit, Over, Person, Rgb, Weave,
 };
 
 const SKIN: [u32; 5] = [0xe2b08c, 0xc98f68, 0x9a6545, 0xf0c8a6, 0x7a4c34];
@@ -137,6 +137,7 @@ impl Person {
         }
         p.shoulders = hundredths(1.03 - 0.085 * x);
         p.hips = hundredths(0.96 + 0.13 * x);
+        p.bearing = u.any(Bearing::ALL);
         p
     }
 }

@@ -7,7 +7,7 @@ use super::gait::{stride_of, tempo_of};
 use super::math::{
     add, app, clamp, hash, len, mix, mixv, mul, ry, step, sub, unit, RAD, ROUND, V3,
 };
-use super::person::{Bond, Carry, Feelings, Over};
+use super::person::{Bond, Carry, Feelings, Over, Person};
 use super::pose::{Pose, Skeleton, L, R};
 
 /// What one holds toward the other, as shares.
@@ -50,7 +50,7 @@ fn toward(b: Bond) -> Toward {
 fn room(who: &Actor) -> [f64; 3] {
     let p = who.person;
     let clothes = Clothes::of(p.outfit);
-    let g = 0.6 + 0.4 * if p.build == 0.0 { 1.0 } else { p.build };
+    let g = 0.6 + 0.4 * who.style.shown(p.build, who.style.girth, Person::BUILD);
     let full = if clothes.hem == ANKLE { 0.022 } else { 0.0 }
         + if clothes.wide > 1.0 { 0.012 } else { 0.0 }
         + if p.over == Over::Cloak { 0.022 } else { 0.0 };
@@ -339,7 +339,7 @@ impl Meeting<'_, '_> {
         // crossed: the hands go forward first and only then across, so that they never dip into the trunk
         let c = self.weigh(cross) * if walks { 0.6 } else { 1.0 };
         let style = self.now.style;
-        let build = self.now.person.build;
+        let build = style.shown(self.now.person.build, style.girth, Person::BUILD);
         let round = clamp((7.5 - style.heads) / 3.5, 0.0, 1.0);
         let deep = (0.068 * (1.0 + 0.12 * round) * build
             + 0.036 * (1.0 + 0.4 * round) * (0.55 + 0.45 * build) * style.limbs)

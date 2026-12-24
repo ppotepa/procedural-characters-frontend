@@ -1,8 +1,9 @@
 //! The head, built on a skull, and the ears on it. The face is painted on the head's skin (`face`).
 use super::build::{blend, Build};
-use super::math::{add, app, clamp, mix, mixv, mm, mul, ry, rz, step, unit, RAD, V3};
+use super::math::{add, app, bump, clamp, mix, mixv, mm, mul, ry, rz, step, unit, RAD, V3};
 use super::person::{Nose, Person, Rgb};
 use super::scene::{Scene, Sheet, Stuff};
+use super::style::Style;
 use super::{face, hats, state};
 
 /// Seen from the side, level by level, in head heights: height, front, back, half width.
@@ -86,6 +87,8 @@ pub fn nose_shape(nose: Nose) -> NoseShape {
 #[derive(Clone, Debug)]
 pub struct Skull {
     jaw: f64,
+    /// Above 0 a full face, below 0 a pointed one.
+    round: f64,
     /// Longitudes of the columns, from -180 to 180: closer together on the face.
     pub lons: Vec<f64>,
     /// Heights of the rows, from the crown down.
@@ -111,23 +114,29 @@ fn longitudes() -> Vec<f64> {
 }
 
 impl Skull {
-    pub fn new(person: &Person) -> Self {
+    pub fn new(person: &Person, style: &Style) -> Self {
+        let jaw = style.shown(person.jawline, style.jaw, Person::JAW);
+        let cheeks = style.shown(person.cheeks, 1.0, Person::CHEEKS);
+        let chin = style.shown(person.chin, 1.0, Person::CHIN);
+        let build = style.shown(person.build, style.girth, Person::BUILD);
+        let relief = style.relief;
         let (old, young) = (step(40.0, 85.0, person.age), person.young());
         let force = |f: Force| match f {
-            Force::Socket => 1.0 + 0.4 * old,
-            Force::Brow => (0.6 + 0.6 * person.jawline) * (1.0 - 0.6 * young),
-            Force::Cheeks => person.cheeks * (1.0 + 0.3 * old),
+            Force::Socket => relief * (1.0 + 0.4 * old),
+            Force::Brow => relief * (0.6 + 0.6 * jaw) * (1.0 - 0.6 * young),
+            Force::Cheeks => relief * cheeks * (1.0 + 0.3 * old),
             Force::Hollow => {
-                person.cheeks
+                relief
+                    * cheeks
                     * (1.0 + 0.8 * old)
-                    * clamp(2.2 - 1.2 * person.build, 0.2, 1.6)
+                    * clamp(2.2 - 1.2 * build, 0.2, 1.6)
                     * (1.0 - 1.5 * young)
             }
-            Force::Temple => 1.0 + 0.7 * old,
+            Force::Temple => relief * (1.0 + 0.7 * old),
             Force::Mouth => 1.0,
-            Force::Nose => 1.0 - 0.38 * young,
-            Force::Chin => person.chin * (1.0 - 0.5 * young),
-            Force::Jaw => person.jawline,
+            Force::Nose => style.nose_size * (1.0 - 0.38 * young),
+            Force::Chin => chin * (1.0 - 0.5 * young),
+            Force::Jaw => relief * jaw,
         };
         let n = nose_shape(person.nose);
         let mut bones = BONES.to_vec();
@@ -146,7 +155,8 @@ impl Skull {
             (0.0, n.low - 0.055, 6.0, 0.014, -0.01, Force::Nose),
         ]);
         let mut skull = Self {
-            jaw: person.jawline * (1.0 - 0.05 * young),
+            jaw: jaw * (1.0 - 0.05 * young),
+            round: style.round,
             lons: longitudes(),
             ys: (0..=ROWS)
                 .map(|q| 0.5 * (mix(90.0, -90.0, q as f64 / ROWS as f64) * RAD).sin())
@@ -162,7 +172,11 @@ impl Skull {
                 let mut out = 0.0;
                 for &(at, high, across, tall, height, kind) in &bones {
                     let d = lon.abs() - at;
-                    let e = (d / across).powi(2) + ((y - high) / tall).powi(2);
+                    let low = match kind {
+                        Force::Socket | Force::Brow => style.eye_low,
+                        _ => 0.0,
+                    };
+                    let e = (d / across).powi(2) + ((y - high + low) / tall).powi(2);
                     if e < 9.0 {
                         out += height * force(kind) * (-e / 2.0).exp();
                     }
@@ -187,7 +201,12 @@ impl Skull {
         }
         let (a, b) = (LEVELS[i], LEVELS[i + 1]);
         let t = clamp((a[0] - y) / (a[0] - b[0]), 0.0, 1.0);
-        let narrow = mix(1.0, self.jaw, step(-0.12, -0.34, y));
+        let full = if self.round > 0.0 {
+            0.17 * self.round * bump(y + 0.27, 0.13)
+        } else {
+            0.3 * self.round * step(-0.14, -0.42, y)
+        };
+        let narrow = mix(1.0, self.jaw, step(-0.12, -0.34, y)) * (1.0 + full);
         [
             mix(a[1], b[1], t),
             mix(a[2], b[2], t),

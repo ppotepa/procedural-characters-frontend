@@ -274,11 +274,12 @@ pub fn strode(p: &mut Pose, who: &Actor) {
     let mood = state::mood_of(who);
     let t0 = p.beat.take().unwrap_or(beat);
     let sink = p.hip[1].min(0.0) * m.leg;
-    let bounce = who.style.bounce * p.spring;
+    let manner = who.manner();
+    let bounce = who.style.bounce * manner.bounce * p.spring;
     p.spring = 1.0;
     curving(p, who, &m, t0);
     for hand in &mut p.hand {
-        hand[2] = 0.1 + (hand[2] - 0.1) * who.style.swing;
+        hand[2] = 0.1 + (hand[2] - 0.1) * who.style.swing * manner.swing;
     }
     let across = turn(p.pelvis)[0];
     let legs = [L, R].map(|side| {

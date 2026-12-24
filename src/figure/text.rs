@@ -1,10 +1,10 @@
 //! Styles and people as text (JSON), the same that the studio page of the prototype writes and reads.
 use super::json::{parse, print, Json};
 use super::person::{
-    Beard, Bond, Carry, Cut, Eyes, Feelings, Hat, Held, Mouth, Nose, Outfit, Over, Person, Rgb,
-    Weave, Wound, WoundPart,
+    Beard, Bearing, Bond, Carry, Cut, Eyes, Feelings, Hat, Held, Mouth, Nose, Outfit, Over, Person,
+    Rgb, Weave, Wound, WoundPart,
 };
-use super::style::{ready, Follow, Profile, Style, Styles, Value, View};
+use super::style::{is_of_shape, ready, shapes, Follow, Profile, Style, Styles, Value, View};
 use std::borrow::Cow;
 
 /// All that the studio page keeps: the two styles and the people shown.
@@ -50,23 +50,65 @@ fn settings_of(src: &Json, at: &str, left: &mut Left) -> Vec<(Cow<'static, str>,
     }
     to
 }
-fn is_ready(name: &str) -> bool {
-    ready().iter().any(|p| p.name == name)
+/// The two lists of profiles a view follows: ways to draw, and kinds of character.
+#[derive(Clone, Copy, PartialEq)]
+enum List {
+    Drawing,
+    Shape,
 }
-fn known(styles: &Styles, name: &str) -> bool {
-    is_ready(name) || styles.profiles.iter().any(|p| p.name == name)
+impl List {
+    fn ready(self) -> Vec<Profile> {
+        match self {
+            List::Drawing => ready(),
+            List::Shape => shapes(),
+        }
+    }
+    fn name(self) -> &'static str {
+        match self {
+            List::Drawing => "profiles",
+            List::Shape => "shapes",
+        }
+    }
+    fn of(self, styles: &mut Styles) -> &mut Vec<Profile> {
+        match self {
+            List::Drawing => &mut styles.profiles,
+            List::Shape => &mut styles.shapes,
+        }
+    }
+    fn holds(self, styles: &Styles, name: &str) -> bool {
+        let own = match self {
+            List::Drawing => &styles.profiles,
+            List::Shape => &styles.shapes,
+        };
+        self.ready().iter().chain(own).any(|p| p.name == name)
+    }
 }
-fn read_profiles(styles: &mut Styles, from: &Json, left: &mut Left) {
-    styles.profiles.clear();
+fn read_profiles(styles: &mut Styles, list: List, from: &Json, left: &mut Left) {
+    let Some(from) = from.get(list.name()).filter(|p| p.truthy()) else {
+        return;
+    };
+    let ready = list.ready();
+    let to = list.of(styles);
+    to.clear();
     for (name, set) in from.entries() {
-        if name.is_empty() || is_ready(name) || name.encode_utf16().count() > 24 {
-            left.push(format!("profiles.{name}"));
+        let at = format!("{}.{name}", list.name());
+        let taken = ready.iter().any(|p| p.name == *name);
+        if name.is_empty() || taken || name.encode_utf16().count() > 24 {
+            left.push(at);
             continue;
         }
-        styles.profiles.push(Profile {
+        let mut set = settings_of(set, &at, left);
+        set.retain(|(k, _)| {
+            let fits = is_of_shape(k) == (list == List::Shape);
+            if !fits {
+                left.push(format!("{at}.{k}"));
+            }
+            fits
+        });
+        to.push(Profile {
             name: Cow::Owned(name.clone()),
             title: Cow::Owned(name.clone()),
-            set: settings_of(set, &format!("profiles.{name}"), left),
+            set,
         });
     }
 }
@@ -78,25 +120,33 @@ fn read_view(styles: &mut Styles, view: View, from: &Json, left: &mut Left) {
     let Some(from) = from.get(name).filter(|v| v.truthy()) else {
         return;
     };
-    let profile = from.get("profile").and_then(Json::text);
-    let Some(profile) = profile.filter(|p| known(styles, p)) else {
-        left.push(format!("{name}.profile"));
+    let usual = Styles::default().follow(view).clone();
+    let mut follows = |key: &str, much: &str, list: List, usual: Cow<'static, str>| {
+        let word = match from.get(key) {
+            None => Some(usual),
+            Some(v) => v.text().map(|t| Cow::Owned(t.to_owned())),
+        };
+        let much = from.get(much).map_or(Some(1.0), |m| m.number(0.0, 1.5));
+        let found = word.filter(|w| list.holds(styles, w)).zip(much);
+        if found.is_none() {
+            left.push(format!("{name}.{key}"));
+        }
+        found
+    };
+    let Some((profile, much)) = follows("profile", "much", List::Drawing, usual.profile) else {
         return;
     };
-    let much = match from.get("much") {
-        Some(much) => much.number(0.0, 1.5),
-        None => Some(1.0),
-    };
-    let Some(much) = much else {
-        left.push(format!("{name}.much"));
+    let Some((shape, shape_much)) = follows("shape", "shapeMuch", List::Shape, usual.shape) else {
         return;
     };
     let own = from.get("own").map_or_else(Vec::new, |own| {
         settings_of(own, &format!("{name}.own"), left)
     });
     let follow = Follow {
-        profile: Cow::Owned(profile.to_owned()),
+        profile,
         much,
+        shape,
+        shape_much,
         own,
     };
     match view {
@@ -119,21 +169,23 @@ fn set<T>(to: &mut T, value: Option<T>) -> bool {
 /// One entry of a person, the colours apart; false when it is unknown or out of range.
 fn read_trait(to: &mut Person, name: &str, v: &Json) -> bool {
     let word = v.text();
+    let within = |[least, most]: [f64; 2]| v.number(least, most);
     let flag = match v {
         Json::Bool(b) => Some(*b),
         _ => None,
     };
     match name {
-        "build" => set(&mut to.build, v.number(0.75, 1.5)),
-        "shoulders" => set(&mut to.shoulders, v.number(0.85, 1.2)),
-        "hips" => set(&mut to.hips, v.number(0.85, 1.25)),
+        "build" => set(&mut to.build, within(Person::BUILD)),
+        "shoulders" => set(&mut to.shoulders, within(Person::SHOULDERS)),
+        "hips" => set(&mut to.hips, within(Person::HIPS)),
         "age" => set(&mut to.age, v.number(3.0, 85.0)),
         "gait" => set(&mut to.gait, v.number(0.0, 999.0)),
+        "bearing" => set(&mut to.bearing, word.and_then(Bearing::named)),
         "skill" => set(&mut to.skill, v.number(0.0, 100.0)),
-        "brows" => set(&mut to.brows, v.number(0.5, 1.8)),
-        "jawline" => set(&mut to.jawline, v.number(0.8, 1.2)),
-        "cheeks" => set(&mut to.cheeks, v.number(0.0, 2.0)),
-        "chin" => set(&mut to.chin, v.number(0.3, 1.8)),
+        "brows" => set(&mut to.brows, within(Person::BROWS)),
+        "jawline" => set(&mut to.jawline, within(Person::JAW)),
+        "cheeks" => set(&mut to.cheeks, within(Person::CHEEKS)),
+        "chin" => set(&mut to.chin, within(Person::CHIN)),
         "cut" => set(&mut to.cut, word.and_then(Cut::named)),
         "hat" => set(&mut to.hat, word.and_then(Hat::named)),
         "beard" => set(&mut to.beard, word.and_then(Beard::named)),
@@ -253,21 +305,26 @@ impl Settings {
     pub fn read(&mut self, text: &str) -> Option<Vec<String>> {
         let from = parse(text).filter(|j| matches!(j, Json::Map(_)))?;
         let mut left = Vec::new();
-        if let Some(profiles) = from.get("profiles").filter(|p| p.truthy()) {
-            read_profiles(&mut self.styles, profiles, &mut left);
+        for list in [List::Drawing, List::Shape] {
+            read_profiles(&mut self.styles, list, &from, &mut left);
         }
         for view in [View::Portrait, View::Figure] {
             read_view(&mut self.styles, view, &from, &mut left);
         }
-        // a view whose profile is gone falls back to points
-        let gone = [View::Portrait, View::Figure]
-            .map(|v| !known(&self.styles, &self.styles.follow(v).profile));
-        for (gone, follow) in gone
-            .into_iter()
-            .zip([&mut self.styles.portrait, &mut self.styles.figure])
-        {
-            if gone {
+        // a view whose profile is gone falls back to the plain one
+        for view in [View::Portrait, View::Figure] {
+            let follow = self.styles.follow(view);
+            let drawn = List::Drawing.holds(&self.styles, &follow.profile);
+            let built = List::Shape.holds(&self.styles, &follow.shape);
+            let follow = match view {
+                View::Portrait => &mut self.styles.portrait,
+                View::Figure => &mut self.styles.figure,
+            };
+            if !drawn {
                 follow.profile = Cow::Borrowed("pixels");
+            }
+            if !built {
+                follow.shape = Cow::Borrowed("game");
             }
         }
         read_person(&mut self.person, from.get("person"), "person", &mut left);
@@ -290,13 +347,16 @@ impl Settings {
 
     /// The text of it all, two spaces a level.
     pub fn write(&self) -> String {
-        let profiles = self.styles.profiles.iter();
-        let profiles = profiles.map(|p| (p.name.to_string(), map_of(&p.set)));
+        let named = |of: &[Profile]| {
+            let sets = of.iter().map(|p| (p.name.to_string(), map_of(&p.set)));
+            Json::Map(sets.collect())
+        };
         let other = self.other.as_ref().map_or(Json::Null, |(person, feel)| {
             object([("person", person_of(person)), ("feel", feel_of(feel))])
         });
         let all = object([
-            ("profiles", Json::Map(profiles.collect())),
+            ("profiles", named(&self.styles.profiles)),
+            ("shapes", named(&self.styles.shapes)),
             ("portrait", follow_of(&self.styles.portrait)),
             ("figure", follow_of(&self.styles.figure)),
             ("person", person_of(&self.person)),
@@ -332,6 +392,8 @@ fn follow_of(f: &Follow) -> Json {
     object([
         ("profile", word(&f.profile)),
         ("much", Json::Number(f.much)),
+        ("shape", word(&f.shape)),
+        ("shapeMuch", Json::Number(f.shape_much)),
         ("own", map_of(&f.own)),
     ])
 }
@@ -350,6 +412,7 @@ fn person_of(p: &Person) -> Json {
         ("hips", Json::Number(p.hips)),
         ("age", Json::Number(p.age)),
         ("gait", Json::Number(p.gait)),
+        ("bearing", word(p.bearing.word())),
         ("skill", Json::Number(p.skill)),
         ("brows", Json::Number(p.brows)),
         ("jawline", Json::Number(p.jawline)),

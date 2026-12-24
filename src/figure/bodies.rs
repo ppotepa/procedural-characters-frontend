@@ -34,7 +34,8 @@ fn station(action: Action, m: &Measures) -> Bench {
             }
         }
         Action::Chop => {
-            let z = far(0.67);
+            // under a very big head the arms reach less far
+            let z = far(0.67) - (m.body.h - 0.28).max(0.0);
             Bench::Chop {
                 z,
                 stump: 0.17 * s,

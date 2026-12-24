@@ -10,6 +10,9 @@ use super::style::{Draw, Edges, Kind, Style};
 pub struct Frame {
     pub width: usize,
     pub height: usize,
+    /// Points left under the place where the body stands. The steeper the camera looks down, the further one who lies or
+    /// holds a tool reaches below it.
+    pub under: usize,
     /// Points to a body's height.
     pub tall: f64,
     /// For a picture of the head: where in it the middle of the head lies, as a share of the height from above.
@@ -107,10 +110,7 @@ impl Painter {
                 w as f64 / 2.0 - m.head[0] * scale,
                 h as f64 * share + m.head[1] * scale,
             ],
-            _ => [
-                w as f64 / 2.0,
-                h as f64 - q * (frame.height as f64 * 0.1).round(),
-            ],
+            _ => [w as f64 / 2.0, h as f64 - q * frame.under as f64],
         };
         let mut out = Picture {
             width: frame.width,

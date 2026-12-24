@@ -40,8 +40,10 @@ portrait.draw(&Pose { smile: 40.0, ..Pose::default() });
 let rgba: Vec<u8> = portrait.paint(&svg::View::whole(96));
 ```
 
-A whole person moves on nineteen bones, and a style says how they are drawn. A program keeps two styles, one for portraits
-and one for figures, over shared profiles:
+A whole person moves on nineteen bones. A style says how they are drawn (`ready()`: pixels, ink, wash and others) and, set
+apart from that, what kind of character they are (`shapes()`: realistic, storybook, cartoon and others). How they move comes
+from the person: age, build, own gait, calling (`Bearing`), feelings, wounds and load. A program keeps two styles, one for
+portraits and one for figures, over shared profiles:
 
 ```rust
 use procedural_characters::figure::actor::{Action, Actor};
@@ -54,7 +56,7 @@ let styles = Styles::default(); // portraits in coloured ink, figures in pixels
 let (style, person, calm) = (styles.style(View::Figure), Person::someone(4), Feelings::default());
 let mut who = Actor::new(&style, &person, &calm, Action::Walk);
 who.phase = 0.3; // of a step
-let frame = Frame { width: 144, height: 134, tall: style.size, close: None };
+let frame = Frame { width: 144, height: 134, under: 13, tall: style.size, close: None };
 let picture = paint(&mut Painter::default(), &[who], 1.0, &Seen { yaw: 30.0, pitch: style.pitch }, frame);
 ```
 

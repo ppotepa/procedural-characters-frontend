@@ -168,7 +168,8 @@ pub fn haul_step(phase: f64, who: &Actor, beat: f64) -> Pose {
 pub fn tempo_of(who: &Actor) -> f64 {
     let own = 1.0 + 0.09 * who.habit(1.0)
         - 0.2 * who.old()
-        - 0.25 * who.style.manner * (who.person.build - 1.0);
+        - 0.25 * who.style.manner * (who.person.build - 1.0)
+        + who.manner().tempo;
     state::felt_tempo(who) * work::burden_tempo(who) * clamp(own, 0.55, 1.5)
 }
 /// A long skirt shortens the step and keeps the feet low.
@@ -182,7 +183,11 @@ pub fn stride_of(who: &Actor) -> f64 {
         * work::burden_stride(who)
         * who.style.stride
         * skirt
-        * clamp(1.0 + 0.1 * who.habit(2.0) - 0.3 * who.old(), 0.4, 1.4);
+        * clamp(
+            1.0 + 0.1 * who.habit(2.0) - 0.3 * who.old() + who.manner().stride,
+            0.4,
+            1.4,
+        );
     // legs are only so long
     if k > 1.15 {
         1.15 + 0.2 * ((k - 1.15) / 0.2).tanh()
@@ -218,9 +223,10 @@ pub fn travel(who: &Actor, time: f64) -> f64 {
 // ---------------------------------------------------------------- what differs, the curve and the change of speed
 /// What differs from person to person and from step to step; called by `flow::livened`.
 pub fn stepped(p: &mut Pose, who: &Actor, beat: f64) {
-    let v = who.style.vary;
+    let manner = who.manner();
+    let v = who.style.vary * manner.vary;
     let g = gait_of(who.action);
-    let sway = 1.0 + 0.45 * who.habit(16.0);
+    let sway = (1.0 + 0.45 * who.habit(16.0)) * manner.sway;
     p.hip[0] *= sway;
     p.pelvis[1] *= 1.0 + 0.3 * who.habit(17.0);
     p.pelvis[2] *= sway;
@@ -249,6 +255,6 @@ pub fn stepped(p: &mut Pose, who: &Actor, beat: f64) {
         let hand = &mut p.hand[n];
         hand[2] = 0.1 + (hand[2] - 0.1) * size + 0.04 * who.habit(k + 4.0);
         hand[1] += 0.05 * who.habit(57.0) + 0.03 * v * who.drift(k + 6.0, beat);
-        hand[0] += 0.05 * who.habit(58.0).abs();
+        hand[0] += 0.05 * who.habit(58.0).abs() + manner.arms;
     }
 }

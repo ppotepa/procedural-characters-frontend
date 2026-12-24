@@ -31,6 +31,7 @@ mod json;
 mod leg;
 mod light;
 mod lying;
+mod manner;
 pub mod math;
 mod mood;
 mod motion;

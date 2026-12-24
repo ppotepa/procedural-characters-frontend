@@ -54,6 +54,9 @@ fn collar(scene: &mut Scene, b: &Build) {
     if wraps(b.who.person.hat) {
         return;
     }
+    // a collar lies on a thick shoulder too
+    let thick = b.k.m.thick;
+    let rise = move |a: f64| 0.11 * (thick - 1.45).max(0.0) * bump(a.abs() - 90.0, 55.0);
     let plain = |scene: &mut Scene, rgb, stuff| textured(scene, rgb, stuff, |_, _, _| {});
     if clothes.collar != Collar::None {
         let rgb = match clothes.collar {
@@ -69,7 +72,7 @@ fn collar(scene: &mut Scene, b: &Build) {
             [-172.0, 172.0],
             [1.07, 0.985],
             1.0,
-            |_, y| 0.006 + 0.005 * step(1.07, 0.99, y),
+            |a, y| 0.006 + (0.005 + rise(a)) * step(1.07, 0.99, y),
         );
     } else if !clothes.fur && clothes.coat != Coat::Plate {
         let mat = if clothes.coat == Coat::Mail {
@@ -88,7 +91,7 @@ fn collar(scene: &mut Scene, b: &Build) {
             [-180.0, 180.0],
             [1.075, 1.03],
             1.0,
-            |_, _| 0.0055,
+            |a, y| 0.0055 + rise(a) * step(1.075, 1.04, y),
         );
     }
 }

@@ -78,8 +78,9 @@ impl Actor<'_> {
         if steps || !self.action.moves() {
             now.layered(&mut p, clock);
         } else {
+            let swing = self.style.swing * now.manner().swing;
             for hand in &mut p.hand {
-                hand[2] = 0.1 + (hand[2] - 0.1) * self.style.swing;
+                hand[2] = 0.1 + (hand[2] - 0.1) * swing;
             }
         }
         work::worked(&mut p, &now, beat, clock);

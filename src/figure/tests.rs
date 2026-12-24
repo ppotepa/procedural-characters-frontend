@@ -1,51 +1,90 @@
 use super::actor::{Action, Actor, Body, Passing};
 use super::math::{len, rx, sub};
 use super::person::{
-    Bond, Carry, Cut, Feelings, Hat, Held, Outfit, Over, Person, Wound, WoundPart,
+    Bearing, Bond, Carry, Cut, Feelings, Hat, Held, Outfit, Over, Person, Wound, WoundPart,
 };
 use super::picture::{Frame, Marks, Painter};
 use super::pose::{Pose, Skeleton, L, LEG, R};
 use super::scene::{Scene, Sheet, Stuff};
-use super::style::{ready, Edges, Kind, Style, Styles, Value, View};
+use super::style::{is_of_shape, ready, shapes, Edges, Kind, Style, Styles, Value, View};
 use super::{paint, pair::pair_up, Seen, Settings};
 
 #[test]
-fn the_two_views_are_set_apart_and_share_a_profile() {
+fn the_two_views_are_set_apart_and_share_what_they_follow() {
     let mut styles = Styles::default();
-    assert_ne!(
-        styles.style(View::Portrait).heads,
-        styles.style(View::Figure).heads
-    );
-    let mut own = ready().remove(5);
-    own.name = "ours".into();
-    own.set.push(("heads".into(), Value::Number(5.0)));
-    styles.profiles.push(own);
-    (styles.portrait.profile, styles.figure.profile) = ("ours".into(), "ours".into());
-    styles
-        .figure
-        .own
-        .push(("kind".into(), Value::Word("2d".into())));
-    let (portrait, figure) = (styles.style(View::Portrait), styles.style(View::Figure));
+    let both = |s: &Styles| (s.style(View::Portrait), s.style(View::Figure));
+    let (portrait, figure) = both(&styles);
+    assert_ne!(portrait.heads, figure.heads);
+    let mut drawn = ready().remove(5);
+    drawn.name = "ours".into();
+    drawn.set.push(("tones".into(), Value::Number(7.0)));
+    styles.profiles.push(drawn);
+    let mut built = shapes().remove(5);
+    built.name = "ours".into();
+    built.set.push(("heads".into(), Value::Number(5.0)));
+    styles.shapes.push(built);
+    for view in [&mut styles.portrait, &mut styles.figure] {
+        (view.profile, view.shape) = ("ours".into(), "ours".into());
+    }
+    let flat = ("kind".into(), Value::Word("2d".into()));
+    styles.figure.own.push(flat);
+    let (portrait, figure) = both(&styles);
     assert_eq!((portrait.heads, figure.heads), (5.0, 5.0));
+    assert_eq!((portrait.tones, figure.tones), (7.0, 7.0));
     assert_eq!((portrait.kind, figure.kind), (Kind::Solid, Kind::Flat));
     assert_eq!((portrait.directions, figure.directions), (0, 8));
 }
 
 #[test]
-fn every_ready_profile_holds_only_known_values() {
-    for profile in ready() {
-        let mut style = Style::PLAIN;
-        for (name, value) in &profile.set {
-            assert!(style.put(name, value), "{}: {name}", profile.name);
+fn every_ready_profile_holds_only_known_values_of_its_list() {
+    for (list, of_shape) in [(ready(), false), (shapes(), true)] {
+        for profile in list {
+            let mut style = Style::PLAIN;
+            for (name, value) in &profile.set {
+                assert!(style.put(name, value), "{}: {name}", profile.name);
+                assert_eq!(is_of_shape(name), of_shape, "{}: {name}", profile.name);
+            }
+            assert_eq!(profile.style(1.0), style, "{}", profile.name);
+            assert_eq!(profile.style(0.0), Style::PLAIN, "{}", profile.name);
         }
-        assert_eq!(profile.style(1.0), style, "{}", profile.name);
-        assert_eq!(profile.style(0.0), Style::PLAIN, "{}", profile.name);
     }
     let mut style = Style::PLAIN;
     assert!(
         !style.put("heads", &Value::Number(99.0)) && !style.put("nothing", &Value::Number(1.0))
     );
     assert_eq!(style, Style::PLAIN);
+}
+
+#[test]
+fn a_child_steps_faster_and_an_old_person_slower_and_a_calling_shows() {
+    let (style, calm) = (Style::PLAIN, Feelings::default());
+    let walker = |age: f64, bearing: Bearing| {
+        let person = Person {
+            age,
+            bearing,
+            ..Person::PLAIN
+        };
+        let who = Actor::new(&style, &person, &calm, Action::Walk);
+        (super::tempo_of(&who), super::stride_of(&who), who.manner())
+    };
+    let [child, grown, old] = [6.0, 30.0, 80.0].map(|age| walker(age, Bearing::Plain));
+    assert!(child.0 > grown.0 && grown.0 > old.0 && grown.1 > old.1);
+    assert!(child.2.bounce > grown.2.bounce && grown.2.swing > old.2.swing);
+    let guard = walker(30.0, Bearing::Guard);
+    let scholar = walker(30.0, Bearing::Scholar);
+    assert!(guard.1 > grown.1 && scholar.1 < grown.1);
+    // the same for all who are to move alike
+    let even = Style {
+        manner: 0.0,
+        ..Style::PLAIN
+    };
+    let who = Person {
+        age: 6.0,
+        bearing: Bearing::Labourer,
+        ..Person::PLAIN
+    };
+    let who = Actor::new(&even, &who, &calm, Action::Walk).manner();
+    assert_eq!((who.tempo, who.swing, who.back), (0.0, 1.0, 0.0));
 }
 
 #[test]
@@ -96,6 +135,7 @@ fn a_ball_is_round_and_flat_only_without_light() {
     let frame = Frame {
         width: 64,
         height: 64,
+        under: 6,
         tall: 48.0,
         close: None,
     };
@@ -124,6 +164,7 @@ fn picture(who: &[Actor], close: bool) -> Vec<u8> {
     let frame = Frame {
         width: 72,
         height: 68,
+        under: 7,
         tall: 48.0,
         close: close.then_some(0.5),
     };

@@ -27,6 +27,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let frame = Frame {
         width: tall * 3 / 2,
         height: tall * 7 / 5,
+        under: tall / 7,
         tall: style.size,
         close: None,
     };

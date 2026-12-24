@@ -107,6 +107,17 @@ words!(
     }
 );
 words!(
+    /// How a person of a calling carries themselves and moves.
+    Bearing {
+        Plain "plain",
+        Guard "guard",
+        Labourer "labourer",
+        Trader "trader",
+        Scholar "scholar",
+        Proud "proud",
+    }
+);
+words!(
     Weave {
         Plain "plain",
         Stripes "stripes",
@@ -176,10 +187,11 @@ pub struct Person {
     /// Width of the shoulders, 0.85 to 1.2, and of the hips, 0.85 to 1.25, beside the rest.
     pub shoulders: f64,
     pub hips: f64,
-    /// In years, 16 to 85.
+    /// In years, 3 to 85.
     pub age: f64,
     /// Their own way of moving: any number from 0 to 999. All that differs by chance follows from it.
     pub gait: f64,
+    pub bearing: Bearing,
     /// Skill at work, 0 to 100.
     pub skill: f64,
     pub brows: f64,
@@ -204,12 +216,22 @@ pub struct Person {
     pub colors: Colors,
 }
 impl Person {
+    /// Least and most of what a person may have, and of what a style may make of it.
+    pub const BUILD: [f64; 2] = [0.75, 1.5];
+    pub const SHOULDERS: [f64; 2] = [0.85, 1.2];
+    pub const HIPS: [f64; 2] = [0.85, 1.25];
+    pub const JAW: [f64; 2] = [0.8, 1.2];
+    pub const CHEEKS: [f64; 2] = [0.0, 2.0];
+    pub const CHIN: [f64; 2] = [0.3, 1.8];
+    pub const BROWS: [f64; 2] = [0.5, 1.8];
+
     pub const PLAIN: Person = Person {
         build: 1.0,
         shoulders: 1.0,
         hips: 1.0,
         age: 30.0,
         gait: 0.0,
+        bearing: Bearing::Plain,
         skill: 60.0,
         brows: 1.0,
         jawline: 1.0,

@@ -6,7 +6,7 @@ use super::math::{
     add, apart, app, bump, clamp, dot, mixv, mm, mul, noise, rx, ry, step, sub, unit, M3, RAD,
     ROUND, V3,
 };
-use super::person::{Colors, Rgb};
+use super::person::{Colors, Person, Rgb};
 use super::picture::{Frame, Marks, Painter, Picture};
 use super::pose::{Pose, Skeleton, L, R};
 use super::scene::{Drawing, Scene, Stuff, Vertex};
@@ -134,7 +134,7 @@ impl<'a> Build<'a> {
             trunk: Trunk::default(),
             trimmings: 0..0,
             lying,
-            skull: skull::Skull::new(person),
+            skull: skull::Skull::new(person, who.style),
             growth: hair::Growth::new(person),
             load: None,
             k,
@@ -200,7 +200,9 @@ fn figure(scene: &mut Scene, who: &Actor, pose: &Pose, clock: f64, seen: &Seen) 
     b.mats.coat = dress::coat(scene, &b);
     let wearer = Wearer {
         style: who.style,
-        build: who.person.build,
+        build: who
+            .style
+            .shown(who.person.build, who.style.girth, Person::BUILD),
         age: who.person.age,
         walks: who.action.moves(),
         k: &b.k,

@@ -1,9 +1,10 @@
 //! The face, painted on the skin of the head. Across is measured in degrees round the head, up in head heights.
 use super::build::{blend, Build};
 use super::math::{clamp, hash, noise, step, RAD};
-use super::person::{Eyes, Mouth, Rgb, Wound, WoundPart};
+use super::person::{Eyes, Mouth, Person, Rgb, Wound, WoundPart};
 use super::scene::{Drawing, Hit, Scene, Stuff};
 use super::skull::{nose_shape, NoseShape};
+use super::style::EyeKind;
 use super::{beard, hair, state};
 
 /// The materials a face is painted with.
@@ -36,9 +37,19 @@ struct Face {
     look: [f64; 2],
     /// Half width, half height and tilt of an eye.
     eye: [f64; 3],
+    /// How far from the middle, and how low, they stand.
+    eye_at: [f64; 2],
+    /// Size of the iris, and how tall it is for its width.
+    iris: [f64; 2],
+    /// The eyes are dots of this half width and half height.
+    dots: Option<[f64; 2]>,
+    /// How far large eyes push the brows up.
+    lift: f64,
     /// Half width, fullness and curve of the mouth.
     mouth: [f64; 3],
     nose: NoseShape,
+    /// Size of the nostrils; none under a very small nose.
+    nostril: f64,
     mood: state::FaceMood,
     shut: bool,
     open: f64,
@@ -127,6 +138,8 @@ pub fn drawing(scene: &mut Scene, b: &Build, mood: &state::FaceMood) -> Drawing 
     let eyes = b.pose.eyes;
     let [wide, tall, tilt] = shape(person.eyes);
     let large = style.eye_size * (1.0 + 0.16 * person.young());
+    let half = [wide * large, tall * large * style.eye_tall].map(|x| x.min(0.19));
+    let open = clamp(1.0 - 0.75 * mood.lid.max(b.pose.lid), 0.25, 1.3);
     let cold = clamp(who.feel.cold / 50.0, 0.0, 1.0);
     let chat = mood.open * 0.3 * cold * (b.clock * 31.0).sin().abs();
     let talk = if who.talk {
@@ -148,9 +161,22 @@ pub fn drawing(scene: &mut Scene, b: &Build, mood: &state::FaceMood) -> Drawing 
             clamp(eyes[0] * 0.06, -0.026, 0.026),
             clamp(eyes[1] * 0.05, -0.014, 0.014),
         ],
-        eye: [wide * large, tall * large, tilt],
-        mouth: lips(person.mouth),
+        eye: [half[0], half[1], tilt],
+        // large eyes stand further apart
+        eye_at: [0.168 + 0.8 * (half[0] - 0.125).max(0.0), style.eye_low],
+        iris: [style.iris, style.eye_tall.max(1.0)],
+        dots: (style.eye_kind == EyeKind::Dots).then(|| {
+            let q = style.eye_size * 0.036;
+            [q, q * 1.45 * style.eye_tall * open]
+        }),
+        lift: (half[1] - 0.076).max(0.0),
+        mouth: lips(person.mouth).map(|x| x * style.mouth_size),
         nose: nose_shape(person.nose),
+        nostril: if style.nose_size > 0.45 {
+            style.nose_size.min(1.2)
+        } else {
+            0.0
+        },
         mood: state::FaceMood {
             lid: mood.lid.max(b.pose.lid),
             ..*mood
@@ -158,9 +184,9 @@ pub fn drawing(scene: &mut Scene, b: &Build, mood: &state::FaceMood) -> Drawing 
         shut: blinks(b),
         open: talk + mood.open * 0.45 + chat + b.pose.open,
         cuts: cuts.copied().collect(),
-        brows: person.brows,
+        brows: style.shown(person.brows, style.brow_size, Person::BROWS),
         thin: 1.0 - 0.35 * person.young(),
-        age_lines: step(40.0, 80.0, person.age),
+        age_lines: step(40.0, 80.0, person.age) * style.lines,
         stern: person.mouth == Mouth::Stern,
         scar: person.scar,
         flush: person.flush,
@@ -255,8 +281,13 @@ impl Face {
     fn eyes(&self, at: Spot, h: &mut Hit) -> bool {
         let p = &self.paints;
         let ([ea, eb, tilt], [look_x, look_y]) = (self.eye, self.look);
-        let dx = at.ax - 0.168;
-        let dy = at.y + 0.022 - tilt * dx;
+        let ([apart, down], [size, high]) = (self.eye_at, self.iris);
+        let side = if at.x < 0.0 { -look_x } else { look_x };
+        let dx = at.ax - apart;
+        let dy = at.y + 0.022 + down - tilt * dx;
+        if let Some(half) = self.dots {
+            return self.dot(at, [dx, dy], half, h);
+        }
         let e = 1.0 - (dx / ea) * (dx / ea);
         if let Some(sunk) = p.sunk {
             if (dx / 0.1).hypot((dy + 0.055) / 0.04) < 1.0 {
@@ -276,10 +307,13 @@ impl Face {
                 return true;
             }
         } else if dy < up && dy > lo {
-            let side = if at.x < 0.0 { -look_x } else { look_x };
-            let r = (at.ax - 0.166 - side).hypot(dy - 0.003 - look_y);
-            let shine = if at.x < 0.0 { -0.182 } else { 0.15 };
-            let g = (at.x - shine - look_x).hypot(dy - 0.02 - look_y);
+            let r = (at.ax - apart + 0.002 - side).hypot((dy - 0.003 - look_y) / high) / size;
+            let shine = if at.x < 0.0 {
+                -apart - 0.014 * size
+            } else {
+                apart - 0.018 * size
+            };
+            let g = (at.x - shine - look_x).hypot(dy - 0.02 * size * high - look_y) / size;
             h.light = if dy > up - 0.016 { -0.22 } else { 0.0 };
             if g < 0.013 {
                 h.mat = p.glint;
@@ -295,7 +329,7 @@ impl Face {
             }
             return true;
         }
-        if dy >= up && dy < up + 0.017 + 0.012 * low {
+        if dy >= up && dy < up + 0.017 + 0.5 * self.lift + 0.012 * low {
             h.mat = p.lash;
             return true;
         }
@@ -311,12 +345,35 @@ impl Face {
         false
     }
 
+    /// An eye that is no more than a dot with a light in it; shut, a short line.
+    fn dot(&self, at: Spot, [dx, dy]: [f64; 2], [wide, tall]: [f64; 2], h: &mut Hit) -> bool {
+        let [look_x, look_y] = self.look;
+        let s = if at.x < 0.0 { -1.0 } else { 1.0 };
+        let x = (dx - s * look_x) / wide;
+        let inside = if self.shut {
+            x.abs() < 1.3 && dy.abs() < 0.01
+        } else {
+            x * x + ((dy - look_y) / tall).powi(2) < 1.0
+        };
+        if inside {
+            let across = at.x - s * self.eye_at[0] - look_x + 0.3 * wide;
+            let shine = !self.shut && across.hypot(dy - 0.45 * wide) < 0.32 * wide;
+            h.mat = self.paints.pupil;
+            h.light = if shine { 0.9 } else { -0.1 };
+        }
+        inside
+    }
+
     /// Brows: short hairs that thin out to the side; the lines of a frown and of raised brows.
     fn brow(&self, at: Spot, h: &mut Hit) -> bool {
         let Spot { u, x, ax, y } = at;
         let mood = &self.mood;
         let stern = if self.stern { (ax - 0.16) * 0.35 } else { 0.0 };
-        let by = y - 0.088 - mood.brow_up * 0.032 - mood.brow_in * (0.175 - ax) * 0.6 - stern
+        let by = y - 0.088 + self.eye_at[1]
+            - 1.4 * self.lift
+            - mood.brow_up * 0.032
+            - mood.brow_in * (0.175 - ax) * 0.6
+            - stern
             + ((ax - 0.15) / 0.1).powi(2) * 0.018;
         let wide = 0.0175
             * self.brows
@@ -353,7 +410,9 @@ impl Face {
         let Spot { x, ax, y, .. } = at;
         let p = &self.paints;
         let ny = self.nose.low;
-        if ((ax - 0.026 - self.nose.wings * 0.25) / 0.015).hypot((y - ny + 0.042) / 0.009) < 1.0 {
+        if ((ax - 0.026 - self.nose.wings * 0.25) / 0.015).hypot((y - ny + 0.042) / 0.009)
+            < self.nostril
+        {
             h.mat = p.dark;
             return true;
         }

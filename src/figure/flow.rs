@@ -30,14 +30,15 @@ pub fn livened(p: &mut Pose, who: &Actor, beat: f64, clock: f64) {
     let (v, old) = (who.style.vary, who.old());
     let sec = clock + 50.0 * (who.lot(4.0, 0.0) + 1.0);
     // how this person carries themselves
-    p.spine[0] += 0.035 * who.habit(10.0) + 0.13 * old;
-    p.chest[0] += 0.03 * who.habit(11.0) + 0.1 * old;
+    let manner = who.manner();
+    p.spine[0] += 0.035 * who.habit(10.0) + 0.13 * old + manner.back;
+    p.chest[0] += 0.03 * who.habit(11.0) + 0.1 * old + manner.chest;
     p.chest[2] += 0.035 * who.habit(12.0);
-    p.head[0] += -0.03 * who.habit(10.0) - 0.17 * old;
+    p.head[0] += -0.03 * who.habit(10.0) - 0.17 * old + manner.head;
     p.head[2] += 0.045 * who.habit(13.0);
-    p.toes = [14.0, 15.0].map(|channel| 0.14 * who.habit(channel) + 0.1 * old);
+    p.toes = [14.0, 15.0].map(|channel| 0.14 * who.habit(channel) + 0.1 * old + manner.toes);
     for foot in &mut p.foot {
-        foot[0] += 0.035 * who.habit(19.0) + 0.03 * old;
+        foot[0] += 0.035 * who.habit(19.0) + 0.03 * old + manner.wide;
     }
     // breath and a gaze that wanders, whatever else is done
     p.chest[0] += 0.012 * v * (sec * 1.7 + (sec * 0.31).sin()).sin();
