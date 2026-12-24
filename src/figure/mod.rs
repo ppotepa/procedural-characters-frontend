@@ -13,6 +13,8 @@ mod bench;
 mod blow;
 mod bodies;
 mod build;
+#[cfg(test)]
+mod checks;
 mod cloak;
 mod cloth;
 mod clothes;
