@@ -23,9 +23,9 @@ pub(super) const BUTT: f64 = 0.055;
 const REACH: f64 = 0.19;
 
 /// How far a thigh goes down from the seat to feet on the floor at most, as a share of its length.
-const STEEP: f64 = 0.6;
+const STEEP: f64 = 0.65;
 /// By this much more the seat is so high that the legs hang as they like.
-const HANGING: f64 = 0.2;
+const HANGING: f64 = 0.15;
 /// Where feet hang then: before the hips and under them, in lengths of a thigh.
 const HANGS: [f64; 2] = [1.34, 1.04];
 
