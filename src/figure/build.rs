@@ -180,14 +180,14 @@ impl<'a> Build<'a> {
         let (a, b) = (axis(&self.k, self.up, 0.86), self.at(0.0, -0.2, -0.07));
         let make = Tube::new(9.0, 14.0, self.k.f.chest[0]);
         let way = move |v: f64| [mixv(a, b, v), unit(sub(b, a))];
-        // wider where it goes into the shoulders, thinner on a child, and as thick as the person's own
+        // thinner on a child, and as thick as the person's own
         let (own, young) = (self.who.person.neck, self.who.person.young());
         tube(scene, "neck", self.mats.skin, &way, &make, |v, a| {
             let cord = 0.09 * bump(apart(a, 0.0) - 38.0, 14.0) * bump(v - 0.6, 0.4);
             self.r(0.0355)
                 * own
                 * (1.0 - 0.25 * young)
-                * (0.9 + 0.32 * (1.0 - step(0.0, 0.5, v)))
+                * (1.0 + 0.22 * (1.0 - step(0.0, 0.5, v)))
                 * (1.0 + cord)
         });
     }
