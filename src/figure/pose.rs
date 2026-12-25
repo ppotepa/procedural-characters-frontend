@@ -328,7 +328,7 @@ impl Skeleton {
             mul([s * p.hand[n][0], p.hand[n][1], p.hand[n][2]], long),
         );
         // a hand stays outside the trunk
-        let (wide, deep) = (0.1 * m.wide + 0.03 * m.thick, 0.068 * m.w + 0.036 * m.thick);
+        let (wide, deep) = (0.0925 * m.wide + 0.027 * m.thick, 0.068 * m.w + 0.036 * m.thick);
         if q[1] < m.trunk * 0.4 && (q[0] / wide).powi(2) + (q[2] / deep).powi(2) < 1.0 {
             q[0] = s * wide * (1.0 - (q[2] / deep).powi(2)).sqrt();
         }
@@ -360,7 +360,7 @@ impl Skeleton {
             if x <= 0.0 {
                 break;
             }
-            pole[0] += 1.6 * x;
+            pole[0] += 1.35 * x;
             pole[1] -= 0.4 * x;
             [elbow, hand] = bent(pole);
         }
