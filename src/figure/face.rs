@@ -73,13 +73,13 @@ fn shape(eyes: Eyes) -> [f64; 3] {
         Eyes::Wide => [0.086, 0.056, 0.0],
     }
 }
-fn lips(mouth: Mouth) -> [f64; 3] {
+pub(super) fn lips(mouth: Mouth) -> [f64; 3] {
     match mouth {
-        Mouth::Plain => [0.09, 0.02, 0.0],
-        Mouth::Full => [0.085, 0.032, 0.0],
-        Mouth::Thin => [0.1, 0.012, 0.0],
-        Mouth::Smile => [0.1, 0.02, 0.03],
-        Mouth::Stern => [0.095, 0.015, -0.025],
+        Mouth::Plain => [0.135, 0.022, 0.0],
+        Mouth::Full => [0.13, 0.034, 0.0],
+        Mouth::Thin => [0.145, 0.013, 0.0],
+        Mouth::Smile => [0.145, 0.02, 0.03],
+        Mouth::Stern => [0.14, 0.015, -0.025],
     }
 }
 
@@ -239,8 +239,11 @@ impl Face {
         if self.eyes(at, h)
             || self.brow(at, h)
             || self.nose_and_lips(at, my, h)
-            || self.marks(at, h)
         {
+            return;
+        }
+        self.bridge(at, h);
+        if self.marks(at, h) {
             return;
         }
         self.years(at, h);
@@ -381,7 +384,7 @@ impl Face {
         let Spot { u, x, ax, y } = at;
         let mood = &self.mood;
         let stern = if self.stern { (ax - 0.16) * 0.35 } else { 0.0 };
-        let by = y - 0.088 + self.eye_at[1]
+        let by = y - 0.08 + self.eye_at[1]
             - 1.4 * self.lift
             - mood.brow_up * 0.032
             - mood.brow_in * (0.175 - ax) * 0.6
@@ -422,10 +425,10 @@ impl Face {
         let Spot { x, ax, y, .. } = at;
         let p = &self.paints;
         let ny = self.nose.low;
-        if ((ax - 0.026 - self.nose.wings * 0.25) / 0.015).hypot((y - ny + 0.042) / 0.009)
+        if ((ax - 0.026 - self.nose.wings * 0.25) / 0.011).hypot((y - ny + 0.042) / 0.0065)
             < self.nostril
         {
-            h.mat = p.dark;
+            h.light -= 0.3;
             return true;
         }
         let [wide, full, curve] = self.mouth;
@@ -445,7 +448,13 @@ impl Face {
         }
         let gap = 0.004 + 0.045 * self.open.min(1.0) * k;
         if my.abs() < gap + 0.0015 {
-            h.mat = p.dark;
+            // a closed mouth parts its lips by a shade of them, an open one shows the dark inside
+            if self.open < 0.05 {
+                h.mat = p.lip;
+                h.light -= 0.26;
+            } else {
+                h.mat = p.dark;
+            }
             return true;
         }
         let upper = gap + 0.006 + full * 1.05 * k.powf(0.6) * if ax < 0.018 { 0.8 } else { 1.0 };
@@ -460,6 +469,19 @@ impl Face {
             return true;
         }
         false
+    }
+
+    /// The bridge of the nose catches the light, and its sides lie in a little shade.
+    fn bridge(&self, at: Spot, h: &mut Hit) {
+        let Spot { ax, y, .. } = at;
+        if y < self.nose.low - 0.02 || y > 0.03 {
+            return;
+        }
+        if ax < 0.02 {
+            h.light += 0.07;
+        } else if ax < 0.05 {
+            h.light -= 0.06;
+        }
     }
 
     /// A scar, red cheeks and freckles.

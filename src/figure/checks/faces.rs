@@ -1,6 +1,7 @@
 //! What is painted on a face: the eyes, the mouth, the nose.
 use super::super::actor::{Action, Actor};
-use super::super::person::{Eyes, Feelings, Person};
+use super::super::face::lips;
+use super::super::person::{Eyes, Feelings, Mouth, Person};
 use super::super::scene::{Hit, Scene, Stuff};
 use super::super::style::Style;
 use super::super::{build_figure, Seen};
@@ -64,4 +65,11 @@ fn a_face_at_rest_shows_no_white_over_the_iris() {
             assert!(y < 0.1, "no lid over {eyes:?} eyes");
         }
     }
+}
+
+#[test]
+fn the_mouth_is_as_wide_as_the_eyes_are_apart() {
+    // the eyes stand 0.168 to each side of the middle
+    let share = lips(Mouth::Plain)[0] / 0.168;
+    assert!((0.75..=0.95).contains(&share), "{share:.2}");
 }
