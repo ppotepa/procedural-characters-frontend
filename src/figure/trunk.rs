@@ -16,8 +16,8 @@ const TRUNK: Curve<4, 15> = Curve([
     [1.09, 0.036, 0.036, -0.008],
     [1.05, 0.048, 0.041, -0.008],
     [1.01, 0.071, 0.046, -0.007],
-    [0.965, 0.084, 0.051, -0.005],
-    [0.9, 0.092, 0.057, -0.002],
+    [0.965, 0.09, 0.051, -0.005],
+    [0.9, 0.099, 0.057, -0.002],
     [0.75, 0.094, 0.066, 0.003],
     [0.56, 0.087, 0.064, 0.003],
     [0.36, 0.08, 0.057, 0.001],
@@ -472,7 +472,7 @@ impl<'a> Folds<'a> {
         }
         // the person's own, and no less than what a gown is cut with
         if clothes.bust || self.who.bust > 0.3 {
-            let cut = if clothes.bust { 0.45 } else { 0.0 };
+            let cut = if clothes.bust { 0.4375 } else { 0.0 };
             e += (0.01 + 0.016 * self.who.bust.max(cut))
                 * bump(d - 27.0, 19.0)
                 * bump(y - 0.66, 0.11);

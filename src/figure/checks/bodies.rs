@@ -68,10 +68,10 @@ fn an_old_person_is_a_little_smaller_and_narrower() {
 }
 
 #[test]
-fn shoulder_joints_are_a_head_and_a_half_apart() {
+fn shoulder_joints_are_under_two_heads_apart() {
     let body = Body::new(&Person::PLAIN, &grown());
     let apart = 2.0 * body.socket(1.0)[0] / body.h;
-    assert!((1.45..=1.65).contains(&apart), "{apart} heads");
+    assert!((1.65..=1.75).contains(&apart), "{apart} heads");
 }
 
 #[test]
