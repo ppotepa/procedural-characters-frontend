@@ -68,6 +68,9 @@ pub struct Wearer<'a> {
     pub style: &'a Style,
     pub build: f64,
     pub age: f64,
+    /// The person's own bust (0 to 1) and waist (1 is plain).
+    pub bust: f64,
+    pub waist: f64,
     pub walks: bool,
     pub k: &'a Skeleton,
     /// A moment ago: loose cloth is still on its way from there.
@@ -415,9 +418,13 @@ impl<'a> Folds<'a> {
         }
         let [wide, deep, ahead] = TRUNK.at::<3>(y);
         let m = &who.k.m;
+        // a waist of one's own draws the trunk in between ribs and hips, at the sides more than before and behind
+        let narrow = bump(y - 0.2, 0.22);
         let wide = wide
             * mix(m.wide / w, 1.0, step(-0.1, 0.3, y))
-            * mix(1.0, m.broad / w, step(0.45, 0.9, y));
+            * mix(1.0, m.broad / w, step(0.45, 0.9, y))
+            * mix(1.0, who.waist, narrow);
+        let deep = deep * mix(1.0, 0.5 + 0.5 * who.waist, narrow);
         let grow = if y < BELT {
             1.0 + (clothes.wide - 1.0) * step(BELT, -0.5, y)
         } else {
@@ -463,8 +470,12 @@ impl<'a> Folds<'a> {
                 - 0.006 * bump(y - 0.2, 0.08)
                 + 0.012 * step(0.12, -0.3, y);
         }
-        if clothes.bust {
-            e += 0.017 * bump(d - 27.0, 19.0) * bump(y - 0.66, 0.11);
+        // the person's own, and no less than what a gown is cut with
+        if clothes.bust || self.who.bust > 0.3 {
+            let cut = if clothes.bust { 0.45 } else { 0.0 };
+            e += (0.01 + 0.016 * self.who.bust.max(cut))
+                * bump(d - 27.0, 19.0)
+                * bump(y - 0.66, 0.11);
         }
         e *= self.who.k.m.w;
         if clothes.stiff() {

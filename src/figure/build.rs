@@ -215,6 +215,8 @@ fn figure(scene: &mut Scene, who: &Actor, pose: &Pose, clock: f64, seen: &Seen) 
             .style
             .shown(who.person.build, who.style.girth, Person::BUILD),
         age: who.person.age,
+        bust: who.person.bust,
+        waist: who.person.waist,
         walks: who.action.moves(),
         k: &b.k,
         past: &b.past,

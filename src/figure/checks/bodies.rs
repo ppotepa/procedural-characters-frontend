@@ -21,6 +21,39 @@ fn standing(person: &Person) -> Scene {
     scene
 }
 
+/// Half the width of the trunk within a band about a height, in trunk lengths above the hips.
+fn half_width(person: &Person, y: f64) -> f64 {
+    let scene = standing(person);
+    let body = Body::new(person, &grown());
+    let part = scene.parts.iter().position(|p| p == "trunk");
+    let (mut least, mut most) = (f64::MAX, f64::MIN);
+    for t in &scene.triangles {
+        if Some(t.part as usize) != part {
+            continue;
+        }
+        for i in t.of {
+            let [x, high, _] = scene.vertices[i as usize].place();
+            if (high - body.hip_y - y * body.trunk).abs() < 0.04 * body.trunk {
+                (least, most) = (least.min(x), most.max(x));
+            }
+        }
+    }
+    assert!(most > least, "no trunk at {y}");
+    (most - least) / 2.0
+}
+
+#[test]
+fn a_narrow_waist_is_narrower_at_the_waist_only() {
+    let narrow = Person {
+        waist: 0.8,
+        ..Person::PLAIN
+    };
+    let share = |y| half_width(&narrow, y) / half_width(&Person::PLAIN, y);
+    let (waist, hips) = (share(0.2), share(-0.22));
+    assert!((0.78..=0.9).contains(&waist), "waist {waist}");
+    assert!((0.97..=1.03).contains(&hips), "hips {hips}");
+}
+
 #[test]
 fn shoulder_joints_are_a_head_and_a_half_apart() {
     let body = Body::new(&Person::PLAIN, &grown());
