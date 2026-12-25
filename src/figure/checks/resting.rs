@@ -1,12 +1,14 @@
-//! Those who do not stand: one who sits shows nothing through and keeps out of the seat.
-use super::super::actor::{Action, Actor};
+//! Those who do not stand: one who sits shows nothing through and keeps out of the seat, the arms of one who sleeps lie
+//! down.
+use super::super::actor::{Action, Actor, Body};
 use super::super::math::hash;
+use super::super::pose::{Skeleton, L, R};
 use super::super::scene::Scene;
 use super::super::sit::Seat;
 use super::super::style::{shapes, Style};
 use super::super::{build_figure, Seen};
 use super::crowd::{armed, feels_of};
-use super::looks::{person_of, Looker, Names, ONE};
+use super::looks::{person_of, Looker, Names, APART, ONE};
 use super::{over_people, Tally};
 
 /// The hands of one who sits rest on the thighs and on the cloth over them, not in them.
@@ -54,7 +56,8 @@ fn sitting(looker: &mut Looker, style: &Style, who: u32, seat: f64) {
                     "person {who} sits {s} {} talk {talk} side {side}",
                     action.word()
                 );
-                looker.look_for(scene, ONE, &place, &AT_REST);
+                let pairs = [&APART[..], &AT_REST].concat();
+                looker.look_for(scene, ONE, &place, &pairs);
             }
             // nothing goes under the floor or down through the seat
             let mut scene = Scene::new(1.0);
@@ -124,4 +127,100 @@ fn one_who_sits_and_is_of_a_grown_build_shows_nothing_through_either() {
     // one long hair lies in the back of who listens, sitting as standing: the hair's own fault
     let beyond = all.beyond(&[("shoulders through hair", 4, 7.0)]);
     assert!(beyond.is_empty(), "{beyond:?} of\n{}", all.lines());
+}
+
+/// The parts of a sleeper's arm that must keep out of the body: the upper one from the edge of the shoulder on, the
+/// lower one and the hand.
+const ARMS: Names = Names::new("arm", &["upper ", "lower ", "hand "], &[]);
+const AT_SLEEP: [(Names, Names); 1] = [(ARMS, Names::new("body", &[], &["trunk", "head"]))];
+
+/// Names the sleeves by their halves, so that each is one straight thing, and leaves the shoulder out.
+fn halved(scene: &mut Scene) {
+    for name in ["L", "R"] {
+        let arm = scene.part(&format!("arm {name}"));
+        let halves = ["upper", "lower"].map(|half| scene.part(&format!("{half} {name}")));
+        for t in scene.triangles.iter_mut().filter(|t| t.part == arm) {
+            let along = t.of.map(|i| scene.vertices[i as usize].on[1]);
+            let (least, most) = (
+                along.into_iter().fold(f32::MAX, f32::min),
+                along.into_iter().fold(f32::MIN, f32::max),
+            );
+            if least > 0.55 {
+                t.part = halves[1];
+            } else if least > 0.35 && most < 0.52 {
+                t.part = halves[0];
+            }
+        }
+    }
+}
+
+/// One who sleeps, at four moments of a breath: the arms lie, nothing holds the body off the bed.
+fn sleeping(looker: &mut Looker, style: &Style, who: u32) {
+    let (person, feel) = (armed(&person_of(who), Action::Sleep), feels_of(who));
+    let body = Body::new(&person, style);
+    for q in 0..4 {
+        let mut one = Actor::new(style, &person, &feel, Action::Sleep);
+        one.phase = f64::from(q) / 4.0;
+        let pose = one.pose(0.0);
+        let joints = Skeleton::new(&body, &pose, &pose.lay()).j;
+        let top = joints.shoulder[L][1].max(joints.shoulder[R][1]);
+        for n in [L, R] {
+            for (what, at) in [("elbow", joints.elbow[n]), ("hand", joints.hand[n])] {
+                let over = at[1] - top;
+                assert!(
+                    over < 0.03,
+                    "person {who} has {what} {n} up in the air by {over}"
+                );
+            }
+        }
+        let place = |view: u32| {
+            format!(
+                "person {who} heads {} asleep at {q} view {view}",
+                style.heads
+            )
+        };
+        let mut scene = Scene::new(1.0);
+        build_figure(&mut scene, &one, 0.0, &Seen::default());
+        let (mut arms, mut rest) = (f64::MAX, f64::MAX);
+        for t in &scene.triangles {
+            let name = &scene.parts[usize::from(t.part)];
+            let arm = ["arm ", "hand ", "cuff "]
+                .iter()
+                .any(|part| name.starts_with(part));
+            let low = if arm { &mut arms } else { &mut rest };
+            for i in t.of {
+                *low = low.min(scene.vertices[i as usize].at[1].into());
+            }
+        }
+        assert!(
+            arms.min(rest) > -0.001,
+            "person {who} lies under the bed: {arms} {rest}"
+        );
+        assert!(
+            rest < 0.012,
+            "the arms of person {who} hold the body {rest} over the bed"
+        );
+        for (n, (yaw, pitch)) in [(0.0, 0.0), (90.0, 0.0), (0.0, 80.0), (40.0, 40.0)]
+            .into_iter()
+            .enumerate()
+        {
+            let mut scene = Scene::new(1.0);
+            build_figure(&mut scene, &one, 0.0, &Seen { yaw, pitch });
+            halved(&mut scene);
+            looker.look_apart(scene, &place(n as u32), &AT_SLEEP);
+        }
+    }
+}
+
+#[test]
+fn a_sleepers_arms_lie_down() {
+    let all = over_people(|who| {
+        let mut looker = Looker::default();
+        for style in builds() {
+            sleeping(&mut looker, &style, who);
+        }
+        looker.tally
+    });
+    assert_eq!(all.pictures, 2 * 24 * 4 * 4);
+    assert!(all.faults.is_empty(), "\n{}", all.lines());
 }

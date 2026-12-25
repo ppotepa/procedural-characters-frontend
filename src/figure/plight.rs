@@ -146,7 +146,7 @@ fn stunned(who: &Actor, beat: f64) -> Pose {
     }
 }
 
-/// On the side, the knees drawn up, a hand under the cheek.
+/// On the side, the knees drawn up, one hand under the cheek; the other arm lies along the body, its hand on the hip.
 fn sleep(phase: f64, who: &Actor) -> Pose {
     let b = if phase < 0.42 {
         ease(phase / 0.42)
@@ -163,7 +163,7 @@ fn sleep(phase: f64, who: &Actor) -> Pose {
         neck: [0.12, 0.0, 0.1],
         head: [0.12 + 0.012 * b, -0.12, 0.1],
         foot: [[-0.02, 0.3 + 0.08 * k, 0.02, 0.5], [0.0, 0.22, -0.08, 0.5]],
-        hand: [[-0.26, -0.42, 0.62], [-0.3, 0.2, 0.6]],
+        hand: [[0.1, -0.87, -0.08], [-0.1, 0.2, 0.1]],
         shoulder: [[0.05 * b, 0.02], [0.0; 2]],
         shut: true,
         fingers: [Some(Fingers::Curl(0.35)), Some(Fingers::Curl(0.1))],

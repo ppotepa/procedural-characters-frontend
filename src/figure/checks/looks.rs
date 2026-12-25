@@ -23,6 +23,7 @@ const CELL: f64 = 7.3;
 const FAULT: f64 = 3.0;
 
 /// Names of parts: those that begin so, and those that are just so.
+#[derive(Clone, Copy)]
 pub(super) struct Names {
     say: &'static str,
     begin: &'static [&'static str],
@@ -149,7 +150,7 @@ const OTHER: Names = Names::new(
         "2:trunk", "2:head", "2:arm L", "2:arm R", "2:leg L", "2:leg R", "2:boot L", "2:boot R",
     ],
 );
-const APART: [(Names, Names); 5] = [
+pub(super) const APART: [(Names, Names); 5] = [
     (BODY, SOLID),
     (CORE, TOOL),
     (CORE, SACK),
@@ -233,6 +234,13 @@ impl Looker {
             found(&mut self.tally, what, count, place);
         }
         self.apart(&mut scene, &of, width, place, pairs);
+    }
+
+    /// Looks only for the pairs that must stay apart.
+    pub(super) fn look_apart(&mut self, mut scene: Scene, place: &str, pairs: &[(Names, Names)]) {
+        self.tally.pictures += 1;
+        let of = parted(&scene);
+        self.apart(&mut scene, &of, ONE, place, pairs);
     }
 
     /// One part takes the depth from its back to its front; two parts that share much of it are inside each other.
