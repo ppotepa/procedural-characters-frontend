@@ -46,8 +46,8 @@ const BONES: [Bone; 12] = [
     (24.0, -0.03, 12.0, 0.05, -0.034, Force::Socket),
     (23.0, 0.075, 15.0, 0.032, 0.02, Force::Brow),
     (0.0, 0.05, 7.0, 0.03, -0.006, Force::Brow),
-    (48.0, -0.1, 19.0, 0.055, 0.024, Force::Cheeks),
-    (56.0, -0.25, 24.0, 0.085, -0.02, Force::Hollow),
+    (50.0, -0.1, 26.0, 0.085, 0.018, Force::Cheeks),
+    (56.0, -0.25, 30.0, 0.11, -0.012, Force::Hollow),
     (74.0, 0.07, 16.0, 0.09, -0.018, Force::Temple),
     (0.0, -0.29, 19.0, 0.05, 0.014, Force::Mouth),
     (0.0, -0.325, 14.0, 0.012, -0.012, Force::Mouth),
@@ -128,7 +128,7 @@ impl Skull {
             Force::Hollow => {
                 relief
                     * cheeks
-                    * (1.0 + 0.8 * old)
+                    * (1.0 + 0.45 * old)
                     * clamp(2.2 - 1.2 * build, 0.2, 1.6)
                     * (1.0 - 1.5 * young)
             }
@@ -155,7 +155,7 @@ impl Skull {
             (0.0, n.low - 0.055, 6.0, 0.014, -0.01, Force::Nose),
         ]);
         let mut skull = Self {
-            jaw: jaw * (1.0 - 0.05 * young),
+            jaw: jaw * (1.0 - 0.05 * young) * (1.0 - 0.04 * old),
             round: style.round,
             lons: longitudes(),
             ys: (0..=ROWS)
