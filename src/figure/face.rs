@@ -105,9 +105,16 @@ fn paints(scene: &mut Scene, b: &Build, mood: &state::FaceMood, thin: f64) -> Pa
         at
     };
     let night: Rgb = [0x1c, 0x10, 0x18];
+    // a dark iris is warmed, so that it does not run into the pupil
+    let [r, g, blue] = c.eyes.map(f64::from);
+    let iris = if 0.299 * r + 0.587 * g + 0.114 * blue < 70.0 {
+        blend(c.eyes, [0x8a, 0x62, 0x3a], 0.35)
+    } else {
+        c.eyes
+    };
     Paints {
-        white: m([0xe9, 0xe2, 0xd6], Stuff::Skin, 1.5),
-        iris: m(c.eyes, Stuff::Leather, 2.2),
+        white: m(blend([0xe9, 0xe2, 0xd6], c.skin, 0.12), Stuff::Skin, 1.5),
+        iris: m(iris, Stuff::Leather, 2.2),
         pupil: m(blend(c.eyes, [0x0c, 0x08, 0x12], 0.8), Stuff::Leather, 2.0),
         glint: m([0xff; 3], Stuff::Cloth, 1.2),
         lash: m(blend(c.skin, night, 0.86), Stuff::Cloth, 1.7),
@@ -304,8 +311,8 @@ impl Face {
         }
         let lid = self.mood.lid;
         let (wide, low) = ((-lid).max(0.0), lid.max(0.0));
-        let up = eb * e.powf(0.7) * (1.0 + 0.5 * wide - 0.85 * low);
-        let lo = -eb * 0.72 * e * (1.0 + 0.3 * wide - 0.3 * low);
+        let up = eb * e.powf(0.7) * (0.7 + 0.8 * wide - 0.55 * low);
+        let lo = -eb * 0.6 * e * (1.0 + 0.3 * wide - 0.3 * low);
         if self.shut {
             if (dy + 0.012).abs() < 0.011 {
                 h.mat = p.lash;
@@ -338,8 +345,8 @@ impl Face {
             h.mat = p.lash;
             return true;
         }
-        if dy > up + 0.028 && dy < up + 0.04 {
-            h.light -= 0.16;
+        if dy >= up + 0.017 && dy < up + 0.055 {
+            h.light -= 0.1;
         }
         if dy <= lo && dy > lo - 0.012 {
             h.light -= 0.16;
