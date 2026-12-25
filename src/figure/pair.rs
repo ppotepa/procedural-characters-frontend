@@ -4,11 +4,16 @@
 use super::actor::{Action, Actor, Body, Partner};
 use super::clothes::{Clothes, ANKLE};
 use super::gait::{stride_of, tempo_of};
-use super::math::{
-    add, app, clamp, hash, len, mix, mixv, mul, ry, step, sub, unit, RAD, ROUND, V3,
-};
-use super::person::{Bond, Carry, Feelings, Over, Person};
+use super::math::{clamp, mix, mixv, mul, step, sub, RAD, ROUND, V3};
+use super::person::{Bond, Carry, Feelings, Held, Over, Person};
 use super::pose::{Pose, Skeleton, L, R};
+pub use touch::at_ease;
+pub(super) use touch::close_moment;
+use touch::touch;
+
+#[cfg(test)]
+mod tests;
+mod touch;
 
 /// What one holds toward the other, as shares.
 struct Toward {
@@ -106,6 +111,46 @@ fn facing(s: &Toward, who: &Actor, k: f64) -> f64 {
     clamp(45.0 + (t - 45.0) * k, -30.0, 86.0) * RAD
 }
 
+/// The gap two would like: the one who fears backs off, the hostile one presses nearer.
+fn liked(a: &Toward, b: &Toward, k: f64) -> f64 {
+    let push = |s: &Toward| {
+        (0.33 * s.fear)
+            .max(0.18 * s.host)
+            .max(0.1 * s.dislike)
+            .max(0.1 * s.grudge)
+    };
+    let (pa, pb) = (push(a), push(b));
+    let want = 0.6 - 0.092 * (a.close + b.close) + pa.max(pb) + 0.2 * pa.min(pb)
+        - 0.07 * (a.host * b.fear + b.host * a.fear);
+    clamp(0.6 + (want - 0.6) * k, 0.3, 1.05)
+}
+
+/// The gap `d` of two who stand turned to each other by so much, or as much more as their bodies need.
+fn roomy(d: f64, a: (&Actor, f64), b: (&Actor, f64)) -> f64 {
+    let d = soft(d, reach(a.0, a.1) + reach(b.0, b.1) + 0.035);
+    soft(d, bow(a.0, a.1) + bow(b.0, b.1) + 0.215) // bowed heads need room as well
+}
+
+/// Names each of two who have their places the partner of the other.
+fn joined<'a>(
+    [mut one, mut two]: [Actor<'a>; 2],
+    bond: Bond,
+    back: Bond,
+    quiet: bool,
+) -> [Actor<'a>; 2] {
+    let with = |other: &Actor<'a>, bond, back| Partner {
+        other: Box::new(other.clone()),
+        bond,
+        back,
+        quiet,
+    };
+    let first = with(&two, bond, back);
+    let second = with(&one, back, bond);
+    one.partner = Some(first);
+    two.partner = Some(second);
+    [one, two]
+}
+
 /// Places two people for a scene: `bond` is what the first holds toward the second, `back` the other way.
 pub fn pair_up<'a>(
     a: &Actor<'a>,
@@ -124,17 +169,7 @@ pub fn pair_up<'a>(
         partner: None,
         ..b.clone()
     };
-    // the gap follows from both: the one who fears backs off, the hostile one presses nearer
-    let push = |s: &Toward| {
-        (0.33 * s.fear)
-            .max(0.18 * s.host)
-            .max(0.1 * s.dislike)
-            .max(0.1 * s.grudge)
-    };
-    let (pa, pb) = (push(&ta), push(&tb));
-    let want = 0.6 - 0.092 * (ta.close + tb.close) + pa.max(pb) + 0.2 * pa.min(pb)
-        - 0.07 * (ta.host * tb.fear + tb.host * ta.fear);
-    let mut d = clamp(0.6 + (want - 0.6) * k, 0.3, 1.05);
+    let mut d = liked(&ta, &tb, k);
     if a.action.moves() && b.action.moves() {
         // side by side, one way, in one step, with room for swinging arms
         (two.action, two.cycle, two.phase) = (a.action, a.cycle, a.phase);
@@ -160,22 +195,48 @@ pub fn pair_up<'a>(
         other.turn = if both { -0.2 } else { -1.1 };
     } else {
         let (wa, wb) = (facing(&ta, a, k), facing(&tb, b, k));
-        d = soft(d, reach(a, wa) + reach(b, wb) + 0.035);
-        d = soft(d, bow(a, wa) + bow(b, wb) + 0.215); // bowed heads need room as well
+        d = roomy(d, (a, wa), (b, wb));
         (one.at, one.turn) = (Some([-d / 2.0, 0.0]), wa);
         (two.at, two.turn) = (Some([d / 2.0, 0.0]), -wb);
     }
-    let with = |other: &Actor<'a>, bond, back| Partner {
-        other: Box::new(other.clone()),
-        bond,
-        back,
-        quiet: false,
+    joined([one, two], bond, back, false)
+}
+
+/// How much wider than the gap they would choose two may stand and still touch.
+const TOUCH: f64 = 0.06;
+/// The least gap if one has a knife, a spear or a bow in the hand, which would else go into the arms of the other.
+const HELD: f64 = 0.6;
+
+/// Two who stay where they stand, `gap` apart in heights of a grown person: turned to each other, and touching only
+/// where the gap lets them. None when it is too near for them, or when one of them goes, works or lies.
+pub fn pair_at<'a>(
+    a: &Actor<'a>,
+    b: &Actor<'a>,
+    bond: Bond,
+    back: Bond,
+    gap: f64,
+) -> Option<[Actor<'a>; 2]> {
+    let stands = |who: &Actor| !(who.action.moves() || who.action.busy() || who.action.lies());
+    if !stands(a) || !stands(b) {
+        return None;
+    }
+    let k = a.style.bonds;
+    let (ta, tb) = (toward(bond), toward(back));
+    let (wa, wb) = (facing(&ta, a, k), facing(&tb, b, k));
+    let armed = [a, b].iter().any(|who| who.person.held != Held::None);
+    let clear = if armed { HELD } else { 0.0 };
+    if gap < roomy(0.0, (a, wa), (b, wb)).max(clear) {
+        return None;
+    }
+    let quiet = gap > roomy(liked(&ta, &tb, k), (a, wa), (b, wb)) + TOUCH;
+    let set = |who: &Actor<'a>, x: f64, turn: f64| Actor {
+        partner: None,
+        at: Some([x, 0.0]),
+        turn,
+        ..who.clone()
     };
-    let first = with(&two, bond, back);
-    let second = with(&one, back, bond);
-    one.partner = Some(first);
-    two.partner = Some(second);
-    [one, two]
+    let two = [set(a, -gap / 2.0, wa), set(b, gap / 2.0, -wb)];
+    Some(joined(two, bond, back, quiet))
 }
 
 // ---------------------------------------------------------------- what the body does toward the other
@@ -463,99 +524,4 @@ pub(super) fn bonded(p: &mut Pose, now: &Actor, given: &Actor, _beat: f64, clock
             p.grip[hand] = Some(at);
         }
     }
-}
-
-// ---------------------------------------------------------------- a hand on the shoulder, a clasp of hands
-// Both reckon the moment from the two gait numbers, the places and the clock, and so come to the same one.
-const EVERY: f64 = 13.0;
-struct Touch {
-    /// How far along, 0 to 1.
-    e: f64,
-    clasp: bool,
-    giver: bool,
-}
-fn moment(who: &Actor, clock: f64) -> Option<Touch> {
-    let partner = who.partner.as_ref()?;
-    let you = &*partner.other;
-    let mut well = clamp(who.style.bonds, 0.0, 1.0);
-    for s in [toward(partner.bond), toward(partner.back)] {
-        well *= step(0.45, 0.7, s.like)
-            * step(0.45, 0.7, s.trust)
-            * (1.0 - step(0.05, 0.4, s.fear.max(s.host).max(s.grudge)));
-    }
-    if well <= 0.0 || who.action.busy() || you.action.busy() {
-        return None;
-    }
-    let left = who.at.unwrap_or_default()[0] < you.at.unwrap_or_default()[0];
-    let (first, second) = if left {
-        (who.person, you.person)
-    } else {
-        (you.person, who.person)
-    };
-    let gait = first.gait * 1.31 + second.gait * 7.77;
-    let lot = |channel: f64, n: f64| hash(gait * 1.713 + channel * 37.7 + n * 7.31) * 2.0 - 1.0;
-    let x = clock / EVERY + (lot(340.0, 0.0) + 1.0) * 2.0;
-    let i = x.floor();
-    let sec = (x - i) * EVERY;
-    if lot(341.0, i) > -0.4 {
-        return None; // most spells pass without a touch
-    }
-    let from = 1.0 + (lot(342.0, i) + 1.0) * 2.5;
-    let hold = 1.6 + (lot(343.0, i) + 1.0);
-    let e = step(from, from + 0.8, sec) * (1.0 - step(from + 0.8 + hold, from + 1.6 + hold, sec));
-    (e > 0.0).then(|| Touch {
-        e: e * well,
-        clasp: lot(344.0, i) > 0.0,
-        giver: (lot(345.0, i) > 0.0) == left,
-    })
-}
-/// Whether this moment of the two is one of closeness that `flow` must leave alone, and how far along it is.
-pub(super) fn close_moment(who: &Actor, clock: f64) -> Option<f64> {
-    moment(who, clock).map(|m| m.e)
-}
-/// The hand and the place it goes to, in the figure's own space.
-fn touch(now: &Actor, given: &Actor, p: &Pose, clock: f64) -> Option<(usize, V3)> {
-    let m = moment(now, clock)?;
-    if !m.clasp && !m.giver {
-        return None;
-    }
-    let (me, you) = (given, given.other()?);
-    let mine = skeleton(me, &posed(me, clock, false));
-    let theirs = skeleton(&you, &posed(&you, clock, false));
-    let side_of = |x: &Actor, y: &Actor| {
-        let at = y.at.unwrap_or_default();
-        if x.from_scene([at[0], 0.0, at[1]])[0] > 0.0 {
-            L
-        } else {
-            R
-        }
-    };
-    let (n, yn) = (side_of(me, &you), side_of(&you, me));
-    let s = me.to_scene(mine.j.shoulder[n]);
-    let ys = you.to_scene(theirs.j.shoulder[yn]);
-    let arm = 0.336 * mine.m.k;
-    let ahead = |x: &Actor| app(&ry(x.turn), [0.0, 0.0, 1.0]);
-    let goal = if m.clasp {
-        // the hands meet between the two, low and a little to the front
-        let mid = mixv(s, ys, 0.5);
-        let front = unit(add(ahead(me), ahead(&you)));
-        let meet = add(mid, add(mul(front, 0.07), [0.0, -0.17, 0.0]));
-        sub(meet, mul(unit(sub(meet, s)), 0.02))
-    } else {
-        // on the upper arm, a little below the shoulder, on the side turned to us
-        let bone = mixv(ys, you.to_scene(theirs.j.elbow[yn]), 0.22);
-        let lift = add(mul(ahead(&you), 0.5), [0.0, 0.35, 0.0]);
-        let out = unit(add(unit(sub(s, bone)), lift));
-        let skin = add(bone, mul(out, 0.036 * theirs.m.thick));
-        sub(skin, mul(unit(sub(skin, s)), 0.024))
-    };
-    let at = me.from_scene(goal);
-    // out of reach: the hand stays where it would be
-    let e = m.e * (1.0 - step(arm * 0.97, arm * 1.06, len(sub(goal, s))));
-    // from where the hand would have been, along a way that rises a little on the way
-    let mut would = p.clone();
-    now.layered(&mut would, clock);
-    let from = skeleton(me, &would).j.hand[n];
-    let rise = if m.clasp { 0.012 } else { 0.035 } * (std::f64::consts::PI * e).sin();
-    Some((n, add(mixv(from, at, e), [0.0, rise, 0.0])))
 }
