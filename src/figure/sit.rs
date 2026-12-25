@@ -3,7 +3,7 @@
 //! talks, its right hand stays.
 use super::actor::{Actor, Body};
 use super::clothes::Clothes;
-use super::math::{add, clamp, ease, mixv, V3};
+use super::math::{add, clamp, ease, mix, mixv, step, sub, unit, V3};
 use super::pose::{Fingers, Pose, Skeleton, L, LEG, R, SIDE};
 
 /// What a person sits on. Heights are over the floor, in heights of a grown person, as [`Actor::at`] counts.
@@ -21,6 +21,13 @@ pub struct Seat {
 pub(super) const BUTT: f64 = 0.055;
 /// Where the hands lie on a table, before the middle of the hips.
 const REACH: f64 = 0.19;
+
+/// How far a thigh goes down from the seat to feet on the floor at most, as a share of its length.
+const STEEP: f64 = 0.6;
+/// By this much more the seat is so high that the legs hang as they like.
+const HANGING: f64 = 0.2;
+/// Where feet hang then: before the hips and under them, in lengths of a thigh.
+const HANGS: [f64; 2] = [1.34, 1.04];
 
 /// The height of the hips over the floor on this seat, in the body's own heights.
 pub(super) fn hips(seat: &Seat, m: &Body, size: f64) -> f64 {
@@ -42,15 +49,14 @@ pub(super) fn seated(p: &mut Pose, who: &Actor, seat: &Seat) {
     // the thigh goes from the hip to a knee over the ankle, the shin down to the floor
     let bone = LEG * m.leg;
     let drop = py - (m.ankle + bone);
-    let ahead = if drop.abs() < bone {
-        (bone * bone - drop * drop).sqrt()
-    } else {
-        ((1.96 * bone).powi(2) - (py - m.ankle).powi(2))
-            .max(0.0)
-            .sqrt()
-    };
+    // legs too short for the floor hang over the edge of the seat, the shins a little forward of the knees
+    let rise = drop / bone;
+    let steep = rise.clamp(-1.0, STEEP);
+    let hangs = step(STEEP, STEEP + HANGING, rise);
+    let ahead = mix((1.0 - steep * steep).sqrt(), HANGS[0], hangs) * bone;
+    let lift = (rise - steep + hangs * (1.0 + steep - HANGS[1])).max(0.0) * bone;
     for n in [L, R] {
-        p.foot[n] = [0.025, 0.0, ahead / m.leg, 0.0];
+        p.foot[n] = [0.025, lift / m.leg, ahead / m.leg, 0.0];
     }
     p.toes = [-0.08; 2];
     p.shoulder = [[-0.015, 0.0]; 2];
@@ -67,7 +73,7 @@ fn hands(p: &mut Pose, who: &Actor, m: &Body, seat: &Seat, size: f64) {
     }
     // who eats looks down at the plate
     if seat.eats && table.is_some() {
-        p.head[0] += 0.05;
+        p.head[0] += 0.03;
     }
     let free = Pose {
         grip: [None; 2],
@@ -75,16 +81,32 @@ fn hands(p: &mut Pose, who: &Actor, m: &Body, seat: &Seat, size: f64) {
     };
     let same = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
     let k = Skeleton::new(m, &free, &same);
-    let skirt = Clothes::of(who.person.outfit).hem < -0.3;
-    let over = if skirt { 0.098 } else { 0.064 } * m.thick;
+    // the hand lies on what covers the thigh: the trousers, or a skirt with its folds
+    let clothes = Clothes::of(who.person.outfit);
+    let cover = if clothes.hem < -0.3 {
+        (0.075 * clothes.wide + 0.022) * m.w + 0.012
+    } else {
+        0.0
+    };
+    let over = (0.055 * m.thick).max(cover).max(if cover > 0.0 {
+        0.072 * m.thick + cover / 3.0
+    } else {
+        0.0
+    }) + 0.016 * m.thick;
     for n in [L, R] {
         let s = SIDE[n];
-        let lap: V3 = add(mixv(k.j.hip[n], k.j.knee[n], 0.58), [s * 0.006, over, 0.0]);
+        // on the thigh the hand lies as the thigh does, whether that rises to the knee or falls
+        let [_, up, ahead] = unit(sub(k.j.knee[n], k.j.hip[n]));
+        let lap: V3 = add(
+            mixv(k.j.hip[n], k.j.knee[n], 0.58),
+            [s * 0.006, over * ahead, -over * up],
+        );
+        let slope = table.map_or(up / ahead.max(0.2), |_| -0.12);
         let mut at = match table {
             Some(top) => [s * 0.07 * m.wide, top + 0.018 * m.thick, REACH],
             None => lap,
         };
-        let mut fingers = Fingers::Flat([-s * 0.25, -0.12, 1.0], [0.0, -1.0, 0.0]);
+        let mut fingers = Fingers::Flat([-s * 0.25, slope, 1.0], [0.0, -1.0, slope]);
         if seat.eats && n == R {
             if let Some(top) = table {
                 // up to the mouth in the middle of each round, and at rest on the table between

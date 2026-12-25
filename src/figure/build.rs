@@ -198,7 +198,9 @@ fn figure(scene: &mut Scene, who: &Actor, pose: &Pose, clock: f64, seen: &Seen) 
     let from = scene.vertices.len();
     dress::legs(scene, &mut b);
     b.mats.coat = dress::coat(scene, &b);
-    let lap = pose.seat.map(|hips| drape::Lap::new(&b.k, &b.view, hips));
+    let lap = pose
+        .seat
+        .map(|hips| drape::Lap::new(&b.k, &b.view, hips, who.person.size()));
     let wearer = Wearer {
         style: who.style,
         build: who

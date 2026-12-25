@@ -6,7 +6,6 @@ use super::super::pair::pair_up;
 use super::super::person::{Over, Person};
 use super::super::raster::Points;
 use super::super::scene::{Scene, Triangle};
-use super::super::sit::Seat;
 use super::super::style::Style;
 use super::super::{build_figure, Seen};
 use super::crowd::{armed, feels_of, ties};
@@ -17,20 +16,20 @@ use std::sync::OnceLock;
 const SCALE: f64 = 260.0;
 const HIGH: usize = 340;
 const GROUND: f64 = 310.0;
-const ONE: usize = 300;
+pub(super) const ONE: usize = 300;
 const TWO: usize = 420;
 /// So many points make a cell, a point of the picture as the game shows it, and so many cells a fault.
 const CELL: f64 = 7.3;
 const FAULT: f64 = 3.0;
 
 /// Names of parts: those that begin so, and those that are just so.
-struct Names {
+pub(super) struct Names {
     say: &'static str,
     begin: &'static [&'static str],
     whole: &'static [&'static str],
 }
 impl Names {
-    const fn new(
+    pub(super) const fn new(
         say: &'static str,
         begin: &'static [&'static str],
         whole: &'static [&'static str],
@@ -166,9 +165,9 @@ struct Depth {
 
 /// One picture, and what was found in all so far.
 #[derive(Default)]
-struct Looker {
+pub(super) struct Looker {
     points: Points,
-    tally: Tally,
+    pub(super) tally: Tally,
 }
 impl Looker {
     fn draw(&mut self, scene: &Scene, width: usize) {
@@ -189,7 +188,7 @@ impl Looker {
     }
 
     /// Looks for what shows through, and for the pairs that must stay apart.
-    fn look_for(
+    pub(super) fn look_for(
         &mut self,
         mut scene: Scene,
         width: usize,
@@ -208,10 +207,7 @@ impl Looker {
         let top = self.points.part.clone();
         let depth = self.points.depth.clone();
         let along: Vec<f32> = self.points.on.iter().map(|on| on[1]).collect();
-        let mut of = vec![Vec::new(); scene.parts.len()];
-        for t in &scene.triangles {
-            of[usize::from(t.part)].push(*t);
-        }
+        let of = parted(&scene);
         for (under, over, most) in &COVERS {
             let named = |names: &Names| -> Vec<bool> {
                 scene.parts.iter().map(|part| names.holds(part)).collect()
@@ -304,6 +300,15 @@ impl Looker {
     }
 }
 
+/// The triangles of each part.
+fn parted(scene: &Scene) -> Vec<Vec<Triangle>> {
+    let mut of = vec![Vec::new(); scene.parts.len()];
+    for t in &scene.triangles {
+        of[usize::from(t.part)].push(*t);
+    }
+    of
+}
+
 fn found(to: &mut Tally, what: impl Fn() -> String, points: usize, place: &str) {
     let cells = (points as f64 / CELL + 0.5).floor();
     if cells >= FAULT {
@@ -320,7 +325,7 @@ fn often(action: Action) -> bool {
 }
 
 /// The person of a number as the mock-up changes them for this check: a third in cloaks, some children.
-fn person_of(who: u32) -> Person {
+pub(super) fn person_of(who: u32) -> Person {
     let mut person = Person::someone(who);
     if (who - 1).is_multiple_of(3) {
         person.over = Over::Cloak;
@@ -353,7 +358,7 @@ fn alone(looker: &mut Looker, style: &Style, who: u32) {
                 let mut scene = Scene::new(1.0);
                 build_figure(&mut scene, &one, at * 2.0 + f64::from(i) * 1.7, &seen);
                 let place = format!("person {who} {} {at:.2} yaw {}", action.word(), side * 45);
-                looker.look_for(scene, ONE, &place, &AT_REST);
+                looker.look(scene, ONE, &place);
             }
         }
     }
@@ -452,160 +457,4 @@ fn nothing_shows_through_what_lies_over_it() {
 fn nothing_solid_goes_into_another() {
     let all = all().of(" into ");
     assert!(all.faults.is_empty(), "\n{}", all.lines());
-}
-
-/// The hands of one who sits rest on the thighs, not in them.
-const AT_REST: [(Names, Names); 1] = [(
-    Names::new("hand", &["hand"], &[]),
-    Names::new("thigh", &[], &["leg L", "leg R"]),
-)];
-
-/// One who sits: on a bare seat, at a table, and eating there; idle, listening and talking, from four sides.
-fn sitting(looker: &mut Looker, style: &Style, who: u32, seat: f64) {
-    let (person, feel, i) = (person_of(who), feels_of(who), who - 1);
-    let person = armed(&person, Action::Idle);
-    for (s, (table, eats)) in [(None, false), (Some(TABLE), false), (Some(TABLE), true)]
-        .into_iter()
-        .enumerate()
-    {
-        for (action, talk) in [
-            (Action::Idle, false),
-            (Action::Listen, false),
-            (Action::Idle, true),
-        ] {
-            let at = hash(f64::from(who * 7 + s as u32));
-            let mut one = Actor::new(style, &person, &feel, action);
-            (one.phase, one.cycle, one.talk) = (at, f64::from((i + s as u32) % 9), talk);
-            one.seat = Some(Seat {
-                top: seat,
-                table,
-                eats,
-            });
-            let now = at * 3.0 + f64::from(i) * 1.7;
-            let shoes = one.pose(now).foot.map(|foot| foot[1]);
-            assert_eq!(
-                shoes, [0.0; 2],
-                "the feet of person {who} are flat on the floor"
-            );
-            for side in 0..4 {
-                let seen = Seen {
-                    yaw: f64::from(side) * 90.0 + 20.0,
-                    pitch: style.pitch,
-                };
-                let mut scene = Scene::new(1.0);
-                build_figure(&mut scene, &one, now, &seen);
-                let place = format!(
-                    "person {who} sits {s} {} talk {talk} side {side}",
-                    action.word()
-                );
-                looker.look(scene, ONE, &place);
-            }
-            // nothing goes under the floor or down through the seat
-            let mut scene = Scene::new(1.0);
-            build_figure(&mut scene, &one, now, &Seen::default());
-            let top = seat + 0.001;
-            if table.is_some() {
-                for t in &scene.triangles {
-                    if scene.parts[usize::from(t.part)].starts_with("hand ") {
-                        for i in t.of {
-                            let [_, y, z] = scene.vertices[i as usize].place();
-                            assert!(
-                                !(z > 0.13 && y < TABLE - 0.006),
-                                "person {who} has a {} in the table at {y} {z}, seat {table:?} eats {eats} {talk}",
-                                scene.parts[usize::from(t.part)]
-                            );
-                        }
-                    }
-                }
-            }
-            for v in &scene.vertices {
-                let [x, y, z] = v.place();
-                assert!(y > -0.006, "person {who} under the floor by {y}");
-                assert!(
-                    !(x.abs() < 0.08 && z.abs() < 0.08 && y < top - 0.006),
-                    "person {who} in the seat at {x} {y} {z}"
-                );
-            }
-        }
-    }
-}
-
-/// The heights of a stool, of a bench and of a table, in heights of a grown person.
-const SEAT: f64 = 0.45 / 1.75;
-const BENCH: f64 = 0.48 / 1.75;
-const TABLE: f64 = 0.765 / 1.75;
-
-#[test]
-fn one_who_sits_shows_nothing_through_and_keeps_out_of_the_seat() {
-    let all = over_people(|who| {
-        let mut looker = Looker::default();
-        for seat in [SEAT, BENCH] {
-            sitting(&mut looker, &Style::PLAIN, who, seat);
-        }
-        looker.tally
-    });
-    assert_eq!(all.pictures, 2 * 24 * 3 * 3 * 4);
-    assert!(all.faults.is_empty(), "\n{}", all.lines());
-}
-
-#[test]
-fn tmp_arms() {
-    use super::super::actor::Body;
-    use super::super::pose::{Skeleton, L, R};
-    let style = super::super::style::ready()[1].style(1.0);
-    for who in [6_u32, 7, 9] {
-        let (person, feel) = (person_of(who), feels_of(who));
-        let mut one = Actor::new(&style, &person, &feel, Action::Sleep);
-        one.phase = 0.3;
-        let pose = one.pose(1.0);
-        let body = Body::new(&person, &style);
-        let view = pose.lay();
-        let k = Skeleton::new(&body, &pose, &view);
-        let j = &k.j;
-        let y = |v: [f64; 3]| [v[0], v[1] - j.chest[1], v[2]];
-        println!("person {who} head {:?} h {} sh {:?} {:?} el {:?} {:?} ha {:?} {:?} hip {:?}", y(j.head), k.m.h, y(j.shoulder[L]), y(j.shoulder[R]), y(j.elbow[L]), y(j.elbow[R]), y(j.hand[L]), y(j.hand[R]), y(j.pelvis));
-    }
-    for n in [L, R] {
-        let mut best: Vec<(f64, [f64; 3], String)> = Vec::new();
-        let steps = |a: f64, b: f64| (0..=10).map(move |i| a + (b - a) * f64::from(i) / 10.0);
-        for x in steps(-0.6, 0.4) {
-            for yy in steps(-0.9, 0.4) {
-                for z in steps(0.0, 0.9) {
-                    let mut cost = 0.0;
-                    let mut say = String::new();
-                    for who in [6_u32, 7, 9] {
-                        let (person, feel) = (person_of(who), feels_of(who));
-                        let mut one = Actor::new(&style, &person, &feel, Action::Sleep);
-                        one.phase = 0.3;
-                        let mut pose = one.pose(1.0);
-                        pose.hand[n] = [x, yy, z];
-                        let body = Body::new(&person, &style);
-                        let view = pose.lay();
-                        let k = Skeleton::new(&body, &pose, &view);
-                        let j = &k.j;
-                        let c = j.chest[1];
-                        let (el, ha, sh) = (j.elbow[n][1] - c, j.hand[n][1] - c, j.shoulder[n][1] - c);
-                        let top = sh > 0.0;
-                        // the upper arm lies along the body, the lower one puts its hand under the cheek
-                        let dist = |a: [f64; 3], b: [f64; 3]| (0..3).map(|i| (a[i] - b[i]).powi(2)).sum::<f64>().sqrt();
-                        if top {
-                            let want = [j.pelvis[0], j.chest[1] - 0.03, j.pelvis[2]];
-                            let belly = [0.5 * (j.chest[0] + want[0]), j.chest[1] - 0.02, 0.5 * (j.chest[2] + want[2])];
-                            let d = ((j.hand[n][0] - belly[0]).powi(2) + (j.hand[n][2] - belly[2]).powi(2)).sqrt();
-                            cost += (el - sh).max(0.0) * 8.0 + (ha - 0.05).max(0.0) * 8.0 + (-0.09 - ha).max(0.0) * 8.0 + (-0.04 - el).max(0.0) * 8.0 + d;
-                        } else {
-                            let cheek = [j.head[0], j.head[1] - 0.5 * k.m.h, j.head[2]];
-                            cost += dist(j.hand[n], cheek) + (el - 0.0).max(0.0) * 8.0 + (ha - 0.0).max(0.0) * 4.0 + (-0.11 - el).max(0.0) * 8.0;
-                        }
-                        say += &format!(" [{who} top {top} el {el:.3} ha {ha:.3} sh {sh:.3}]");
-                    }
-                    best.push((cost, [x, yy, z], say));
-                }
-            }
-        }
-        best.sort_by(|a, b| a.0.total_cmp(&b.0));
-        for b in best.iter().take(3) {
-            println!("BEST {n} {:?} {:?}{}", b.0, b.1, b.2);
-        }
-    }
 }
