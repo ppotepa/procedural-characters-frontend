@@ -11,7 +11,7 @@ use super::picture::{Frame, Marks, Painter, Picture};
 use super::pose::{Pose, Skeleton, L, R};
 use super::scene::{Drawing, Scene, Stuff, Vertex};
 use super::trunk::{axis, Trunk, Wearer};
-use super::{bench, dress, hair, hats, lying::Lying, over, skull};
+use super::{bench, drape, dress, hair, hats, lying::Lying, over, skull};
 use std::ops::Range;
 
 /// A colour between two.
@@ -212,7 +212,9 @@ fn figure(scene: &mut Scene, who: &Actor, pose: &Pose, clock: f64, seen: &Seen) 
         ground: b.stand[1],
         beat: b.beat,
     };
-    b.trunk = Trunk::new(scene, &wearer, &b.clothes, b.mats.coat, &b.limbs);
+    // the skirt of one who sits is not pushed out by the legs: it is laid over them afterwards
+    let limbs: &[Range<usize>] = if pose.seat.is_some() { &[] } else { &b.limbs };
+    b.trunk = Trunk::new(scene, &wearer, &b.clothes, b.mats.coat, limbs);
     let first = scene.vertices.len();
     dress::arms(scene, &mut b);
     let arms = first..scene.vertices.len();
@@ -239,7 +241,9 @@ fn figure(scene: &mut Scene, who: &Actor, pose: &Pose, clock: f64, seen: &Seen) 
     if b.down > 0.0 {
         b.shift = b.to_ground(&scene.vertices[from..]);
     }
-    over::carry(scene, &mut b);
+    if pose.seat.is_none() {
+        over::carry(scene, &mut b);
+    }
     b.neck(scene);
     let whole = !hats::full(who.person.hat);
     if whole {
@@ -254,6 +258,9 @@ fn figure(scene: &mut Scene, who: &Actor, pose: &Pose, clock: f64, seen: &Seen) 
     }
     if who.place {
         bench::station(scene, &mut b);
+    }
+    if let Some(hips) = pose.seat {
+        drape::lap(scene, from, &b.k, &b.view, hips);
     }
     // laid on the ground if it lies, as tall as its age, and where it stands among others
     let (size, shift) = (who.person.size(), b.shift);

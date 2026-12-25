@@ -30,6 +30,10 @@ pub enum Tool {
 }
 /// What is in the right hand: the tool of a work, or else what the person has about them; one who lies has let go.
 pub fn tool_of(who: &Actor) -> Option<Tool> {
+    // one who sits has put their things aside
+    if who.seat.is_some() {
+        return None;
+    }
     match who.action {
         Action::Hammer => Some(Tool::Hammer),
         Action::Dig => Some(Tool::Hoe),

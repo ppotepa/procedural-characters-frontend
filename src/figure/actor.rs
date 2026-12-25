@@ -3,6 +3,7 @@
 //! Nothing is remembered and nothing is drawn by lot anew: the same moment always gives the same pose.
 use super::math::{add, app, clamp, ease, hash, mix, mul, ry, step, sub, unapp, V3};
 use super::person::{Bond, Feelings, Person};
+use super::sit::Seat;
 use super::style::{words, Style};
 
 words!(
@@ -70,6 +71,8 @@ pub struct Actor<'a> {
     pub from: Option<Passing<'a>>,
     /// The place of the work is drawn: the anvil, the stump, the table. Without it a scene brings its own.
     pub place: bool,
+    /// What they sit on. It does not count for one who walks or lies.
+    pub seat: Option<Seat>,
 }
 
 /// A change from one action to another: the same person at the old one, and how far the change has come, 0 to 1 in even
@@ -97,6 +100,7 @@ impl<'a> Actor<'a> {
             partner: None,
             from: None,
             place: true,
+            seat: None,
         }
     }
 

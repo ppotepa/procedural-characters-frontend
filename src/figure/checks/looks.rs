@@ -6,6 +6,7 @@ use super::super::pair::pair_up;
 use super::super::person::{Over, Person};
 use super::super::raster::Points;
 use super::super::scene::{Scene, Triangle};
+use super::super::sit::Seat;
 use super::super::style::Style;
 use super::super::{build_figure, Seen};
 use super::crowd::{armed, feels_of, ties};
@@ -434,3 +435,85 @@ fn nothing_solid_goes_into_another() {
     let all = all().of(" into ");
     assert!(all.faults.is_empty(), "\n{}", all.lines());
 }
+
+/// One who sits: on a bare seat, at a table, and eating there; idle, listening and talking, from four sides.
+fn sitting(looker: &mut Looker, style: &Style, who: u32) {
+    let (person, feel, i) = (person_of(who), feels_of(who), who - 1);
+    let person = armed(&person, Action::Idle);
+    for (s, (table, eats)) in [(None, false), (Some(TABLE), false), (Some(TABLE), true)]
+        .into_iter()
+        .enumerate()
+    {
+        for (action, talk) in [
+            (Action::Idle, false),
+            (Action::Listen, false),
+            (Action::Idle, true),
+        ] {
+            let at = hash(f64::from(who * 7 + s as u32));
+            let mut one = Actor::new(style, &person, &feel, action);
+            (one.phase, one.cycle, one.talk) = (at, f64::from((i + s as u32) % 9), talk);
+            one.seat = Some(Seat {
+                top: SEAT,
+                table,
+                eats,
+            });
+            let now = at * 3.0 + f64::from(i) * 1.7;
+            let shoes = one.pose(now).foot.map(|foot| foot[1]);
+            assert_eq!(
+                shoes, [0.0; 2],
+                "the feet of person {who} are flat on the floor"
+            );
+            for side in 0..4 {
+                let seen = Seen {
+                    yaw: f64::from(side) * 90.0 + 20.0,
+                    pitch: style.pitch,
+                };
+                let mut scene = Scene::new(1.0);
+                build_figure(&mut scene, &one, now, &seen);
+                let place = format!(
+                    "person {who} sits {s} {} talk {talk} side {side}",
+                    action.word()
+                );
+                looker.look(scene, ONE, &place);
+            }
+            // nothing goes under the floor or down through the seat
+            let mut scene = Scene::new(1.0);
+            build_figure(&mut scene, &one, now, &Seen::default());
+            let top = SEAT + 0.001;
+            for v in &scene.vertices {
+                let [x, y, z] = v.place();
+                assert!(y > -0.006, "person {who} under the floor by {y}");
+                assert!(
+                    !(x.abs() < 0.08 && z.abs() < 0.08 && y < top - 0.006),
+                    "person {who} in the seat at {x} {y} {z}"
+                );
+            }
+        }
+    }
+}
+
+/// The heights of a stool and of a table, in heights of a grown person.
+const SEAT: f64 = 0.45 / 1.75;
+const TABLE: f64 = 0.765 / 1.75;
+
+#[test]
+fn one_who_sits_shows_nothing_through_and_keeps_out_of_the_seat() {
+    let all = over_people(|who| {
+        let mut looker = Looker::default();
+        sitting(&mut looker, &Style::PLAIN, who);
+        looker.tally
+    });
+    assert_eq!(all.pictures, 24 * 3 * 3 * 4);
+    let beyond = all.beyond(&KNOWN_SEATED);
+    assert!(beyond.is_empty(), "{beyond:?} of\n{}", all.lines());
+}
+
+/// What is still wrong with one who sits, in the 864 pictures. None may be added, and none may grow.
+const KNOWN_SEATED: [Known; 6] = [
+    ("arm through collar", 8, 7.0),
+    ("arm through cuff", 43, 14.0),
+    ("clothes through cloak", 53, 30.0),
+    ("leg through trunk", 36, 7.0),
+    ("trunk through belt", 150, 19.0),
+    ("trunk through front", 37, 12.0),
+];

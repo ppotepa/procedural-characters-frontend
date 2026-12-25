@@ -4,7 +4,7 @@ use super::math::mixv;
 use super::pass::pass_over;
 use super::person::{Held, WoundPart};
 use super::pose::{Pose, L, R};
-use super::{flow, gait, pair, plight, state, work};
+use super::{flow, gait, pair, plight, sit, state, work};
 
 impl Action {
     /// How long a cycle takes at an even pace, in seconds.
@@ -90,9 +90,21 @@ impl Actor<'_> {
 
     /// How the body stands at this moment; `clock` runs in seconds and drives what does not follow the steps.
     pub fn pose(&self, clock: f64) -> Pose {
+        let mut p = self.posed(clock);
+        if let Some(seat) = self
+            .seat
+            .filter(|_| !self.action.moves() && !self.action.lies())
+        {
+            sit::seated(&mut p, self, &seat);
+        }
+        p
+    }
+
+    fn posed(&self, clock: f64) -> Pose {
         if let Some(from) = &self.from {
             let now = Actor {
                 from: None,
+                seat: None,
                 ..self.clone()
             };
             let (old, new) = (from.was.pose(clock), now.pose(clock));
@@ -112,7 +124,7 @@ impl Actor<'_> {
 
     /// How the right hand carries what a person has about them.
     fn holding(&self, p: &mut Pose) {
-        if self.action.busy() || self.person.held == Held::None {
+        if self.action.busy() || self.seat.is_some() || self.person.held == Held::None {
             return;
         }
         // a long thing is kept still beside the body while the other arm swings

@@ -59,6 +59,8 @@ pub struct Pose {
     /// The time in the walk (in cycles) and how much it bounces, for the legs, which are placed last.
     pub beat: Option<f64>,
     pub spring: f64,
+    /// The height of the hips over the floor of one who sits, in the body's own heights.
+    pub seat: Option<f64>,
     /// What the work needs beside the body: its place, the tool, the piece.
     pub work: Option<Box<super::work::Work>>,
 }
@@ -88,6 +90,7 @@ impl Pose {
         lid: 0.0,
         beat: None,
         spring: 1.0,
+        seat: None,
         work: None,
     };
 
