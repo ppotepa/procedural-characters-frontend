@@ -87,7 +87,9 @@ impl<'a> Build<'a> {
         } else {
             k.clone()
         };
-        let grey = clamp((person.age - 44.0) / 30.0, 0.0, 1.0);
+        // who knows how grey the hair is says so; else the years do
+        let by_age = clamp((person.age - 44.0) / 30.0, 0.0, 1.0);
+        let grey = person.grey.map_or(by_age, |g| clamp(g, 0.0, 1.0));
         let mut colors = person.colors;
         colors.hair = blend(colors.hair, [0xcf, 0xcc, 0xc6], grey * 0.92);
         let skin: Drawing =

@@ -4,9 +4,13 @@
 //! These are the measures of the mock-up in JavaScript, with its people, moments and thresholds (`check.mjs`), so that the
 //! numbers of the two can be laid side by side. Pictures are looked at from all sides, with every action, so the tests
 //! are built with optimization (`Cargo.toml`).
+mod bodies;
 mod crowd;
+mod cuts;
+mod faces;
 mod floating;
 mod hair;
+mod heads;
 mod looks;
 mod moving;
 mod resting;

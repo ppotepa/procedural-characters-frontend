@@ -187,8 +187,18 @@ pub struct Person {
     /// Width of the shoulders, 0.85 to 1.2, and of the hips, 0.85 to 1.25, beside the rest.
     pub shoulders: f64,
     pub hips: f64,
+    /// Height beside the average grown person, 0.88 to 1.08.
+    pub height: f64,
+    /// How full the chest of a woman is, 0 none to 1.
+    pub bust: f64,
+    /// Width of the waist beside the rest, 0.78 to 1.1.
+    pub waist: f64,
+    /// Thickness of the neck beside the rest, 0.7 to 1.2.
+    pub neck: f64,
     /// In years, 3 to 85.
     pub age: f64,
+    /// How grey the hair is, 0 to 1; without it the age says.
+    pub grey: Option<f64>,
     /// Their own way of moving: any number from 0 to 999. All that differs by chance follows from it.
     pub gait: f64,
     pub bearing: Bearing,
@@ -220,6 +230,10 @@ impl Person {
     pub const BUILD: [f64; 2] = [0.75, 1.5];
     pub const SHOULDERS: [f64; 2] = [0.85, 1.2];
     pub const HIPS: [f64; 2] = [0.85, 1.25];
+    pub const HEIGHT: [f64; 2] = [0.88, 1.08];
+    pub const BUST: [f64; 2] = [0.0, 1.0];
+    pub const WAIST: [f64; 2] = [0.78, 1.1];
+    pub const NECK: [f64; 2] = [0.7, 1.2];
     pub const JAW: [f64; 2] = [0.8, 1.2];
     pub const CHEEKS: [f64; 2] = [0.0, 2.0];
     pub const CHIN: [f64; 2] = [0.3, 1.8];
@@ -229,7 +243,12 @@ impl Person {
         build: 1.0,
         shoulders: 1.0,
         hips: 1.0,
+        height: 1.0,
+        bust: 0.0,
+        waist: 1.0,
+        neck: 1.0,
         age: 30.0,
+        grey: None,
         gait: 0.0,
         bearing: Bearing::Plain,
         skill: 60.0,
