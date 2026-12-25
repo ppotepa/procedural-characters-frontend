@@ -9,6 +9,7 @@ mod floating;
 mod looks;
 mod moving;
 mod resting;
+mod serving;
 
 use super::actor::Action;
 use std::collections::BTreeMap;

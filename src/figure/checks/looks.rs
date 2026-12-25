@@ -183,7 +183,7 @@ impl Looker {
         self.draw(scene, width);
     }
 
-    fn look(&mut self, scene: Scene, width: usize, place: &str) {
+    pub(super) fn look(&mut self, scene: Scene, width: usize, place: &str) {
         self.look_for(scene, width, place, &APART);
     }
 
