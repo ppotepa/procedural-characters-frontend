@@ -6,7 +6,6 @@ use super::super::pair::pair_up;
 use super::super::person::{Over, Person};
 use super::super::raster::Points;
 use super::super::scene::{Scene, Triangle};
-use super::super::sit::Seat;
 use super::super::style::Style;
 use super::super::{build_figure, Seen};
 use super::crowd::{armed, feels_of, ties};
@@ -17,20 +16,20 @@ use std::sync::OnceLock;
 const SCALE: f64 = 260.0;
 const HIGH: usize = 340;
 const GROUND: f64 = 310.0;
-const ONE: usize = 300;
+pub(super) const ONE: usize = 300;
 const TWO: usize = 420;
 /// So many points make a cell, a point of the picture as the game shows it, and so many cells a fault.
 const CELL: f64 = 7.3;
 const FAULT: f64 = 3.0;
 
 /// Names of parts: those that begin so, and those that are just so.
-struct Names {
+pub(super) struct Names {
     say: &'static str,
     begin: &'static [&'static str],
     whole: &'static [&'static str],
 }
 impl Names {
-    const fn new(
+    pub(super) const fn new(
         say: &'static str,
         begin: &'static [&'static str],
         whole: &'static [&'static str],
@@ -166,9 +165,9 @@ struct Depth {
 
 /// One picture, and what was found in all so far.
 #[derive(Default)]
-struct Looker {
+pub(super) struct Looker {
     points: Points,
-    tally: Tally,
+    pub(super) tally: Tally,
 }
 impl Looker {
     fn draw(&mut self, scene: &Scene, width: usize) {
@@ -184,7 +183,18 @@ impl Looker {
         self.draw(scene, width);
     }
 
-    fn look(&mut self, mut scene: Scene, width: usize, place: &str) {
+    fn look(&mut self, scene: Scene, width: usize, place: &str) {
+        self.look_for(scene, width, place, &APART);
+    }
+
+    /// Looks for what shows through, and for the pairs that must stay apart.
+    pub(super) fn look_for(
+        &mut self,
+        mut scene: Scene,
+        width: usize,
+        place: &str,
+        pairs: &[(Names, Names)],
+    ) {
         self.tally.pictures += 1;
         if scene
             .vertices
@@ -197,10 +207,7 @@ impl Looker {
         let top = self.points.part.clone();
         let depth = self.points.depth.clone();
         let along: Vec<f32> = self.points.on.iter().map(|on| on[1]).collect();
-        let mut of = vec![Vec::new(); scene.parts.len()];
-        for t in &scene.triangles {
-            of[usize::from(t.part)].push(*t);
-        }
+        let of = parted(&scene);
         for (under, over, most) in &COVERS {
             let named = |names: &Names| -> Vec<bool> {
                 scene.parts.iter().map(|part| names.holds(part)).collect()
@@ -225,11 +232,18 @@ impl Looker {
             let what = || format!("{} through {}", under.say, over.say);
             found(&mut self.tally, what, count, place);
         }
-        self.apart(&mut scene, &of, width, place);
+        self.apart(&mut scene, &of, width, place, pairs);
     }
 
     /// One part takes the depth from its back to its front; two parts that share much of it are inside each other.
-    fn apart(&mut self, scene: &mut Scene, of: &[Vec<Triangle>], width: usize, place: &str) {
+    fn apart(
+        &mut self,
+        scene: &mut Scene,
+        of: &[Vec<Triangle>],
+        width: usize,
+        place: &str,
+        pairs: &[(Names, Names)],
+    ) {
         let parts = scene.parts.clone();
         let mut depths: Vec<Option<Depth>> = parts.iter().map(|_| None).collect();
         let named = |names: &Names| -> Vec<usize> {
@@ -237,7 +251,7 @@ impl Looker {
                 .filter(|i| names.holds(&parts[*i]))
                 .collect()
         };
-        for (one, other) in &APART {
+        for (one, other) in pairs {
             let (one, other) = (named(one), named(other));
             if other.is_empty() {
                 continue;
@@ -286,6 +300,15 @@ impl Looker {
     }
 }
 
+/// The triangles of each part.
+fn parted(scene: &Scene) -> Vec<Vec<Triangle>> {
+    let mut of = vec![Vec::new(); scene.parts.len()];
+    for t in &scene.triangles {
+        of[usize::from(t.part)].push(*t);
+    }
+    of
+}
+
 fn found(to: &mut Tally, what: impl Fn() -> String, points: usize, place: &str) {
     let cells = (points as f64 / CELL + 0.5).floor();
     if cells >= FAULT {
@@ -302,7 +325,7 @@ fn often(action: Action) -> bool {
 }
 
 /// The person of a number as the mock-up changes them for this check: a third in cloaks, some children.
-fn person_of(who: u32) -> Person {
+pub(super) fn person_of(who: u32) -> Person {
     let mut person = Person::someone(who);
     if (who - 1).is_multiple_of(3) {
         person.over = Over::Cloak;
@@ -435,85 +458,3 @@ fn nothing_solid_goes_into_another() {
     let all = all().of(" into ");
     assert!(all.faults.is_empty(), "\n{}", all.lines());
 }
-
-/// One who sits: on a bare seat, at a table, and eating there; idle, listening and talking, from four sides.
-fn sitting(looker: &mut Looker, style: &Style, who: u32) {
-    let (person, feel, i) = (person_of(who), feels_of(who), who - 1);
-    let person = armed(&person, Action::Idle);
-    for (s, (table, eats)) in [(None, false), (Some(TABLE), false), (Some(TABLE), true)]
-        .into_iter()
-        .enumerate()
-    {
-        for (action, talk) in [
-            (Action::Idle, false),
-            (Action::Listen, false),
-            (Action::Idle, true),
-        ] {
-            let at = hash(f64::from(who * 7 + s as u32));
-            let mut one = Actor::new(style, &person, &feel, action);
-            (one.phase, one.cycle, one.talk) = (at, f64::from((i + s as u32) % 9), talk);
-            one.seat = Some(Seat {
-                top: SEAT,
-                table,
-                eats,
-            });
-            let now = at * 3.0 + f64::from(i) * 1.7;
-            let shoes = one.pose(now).foot.map(|foot| foot[1]);
-            assert_eq!(
-                shoes, [0.0; 2],
-                "the feet of person {who} are flat on the floor"
-            );
-            for side in 0..4 {
-                let seen = Seen {
-                    yaw: f64::from(side) * 90.0 + 20.0,
-                    pitch: style.pitch,
-                };
-                let mut scene = Scene::new(1.0);
-                build_figure(&mut scene, &one, now, &seen);
-                let place = format!(
-                    "person {who} sits {s} {} talk {talk} side {side}",
-                    action.word()
-                );
-                looker.look(scene, ONE, &place);
-            }
-            // nothing goes under the floor or down through the seat
-            let mut scene = Scene::new(1.0);
-            build_figure(&mut scene, &one, now, &Seen::default());
-            let top = SEAT + 0.001;
-            for v in &scene.vertices {
-                let [x, y, z] = v.place();
-                assert!(y > -0.006, "person {who} under the floor by {y}");
-                assert!(
-                    !(x.abs() < 0.08 && z.abs() < 0.08 && y < top - 0.006),
-                    "person {who} in the seat at {x} {y} {z}"
-                );
-            }
-        }
-    }
-}
-
-/// The heights of a stool and of a table, in heights of a grown person.
-const SEAT: f64 = 0.45 / 1.75;
-const TABLE: f64 = 0.765 / 1.75;
-
-#[test]
-fn one_who_sits_shows_nothing_through_and_keeps_out_of_the_seat() {
-    let all = over_people(|who| {
-        let mut looker = Looker::default();
-        sitting(&mut looker, &Style::PLAIN, who);
-        looker.tally
-    });
-    assert_eq!(all.pictures, 24 * 3 * 3 * 4);
-    let beyond = all.beyond(&KNOWN_SEATED);
-    assert!(beyond.is_empty(), "{beyond:?} of\n{}", all.lines());
-}
-
-/// What is still wrong with one who sits, in the 864 pictures. None may be added, and none may grow.
-const KNOWN_SEATED: [Known; 6] = [
-    ("arm through collar", 8, 7.0),
-    ("arm through cuff", 43, 14.0),
-    ("clothes through cloak", 53, 30.0),
-    ("leg through trunk", 36, 7.0),
-    ("trunk through belt", 150, 19.0),
-    ("trunk through front", 37, 12.0),
-];
