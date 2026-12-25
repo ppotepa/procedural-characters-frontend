@@ -120,9 +120,9 @@ pub(super) fn style_of(cut: Cut) -> CutStyle {
         },
         Cut::Curls => CutStyle {
             messy: 0.55,
-            wave: Some([0.045, 1.5]),
+            wave: Some([0.03, 1.5]),
             steps: 10,
-            ..locks(|d| line(d, 40.0, 0.0, -32.0), Down, 230.0, 0.5, 0.036, 0.15)
+            ..locks(|d| line(d, 40.0, 0.0, -32.0), Down, 299.0, 0.5, 0.05, 0.15)
         },
         Cut::SidePart => CutStyle {
             stop: Some(-0.1),
@@ -141,9 +141,9 @@ pub(super) fn style_of(cut: Cut) -> CutStyle {
             ..locks(
                 |d| line(d, 38.0, 0.0, -32.0),
                 Forward,
-                170.0,
+                221.0,
                 0.36,
-                0.036,
+                0.05,
                 0.1,
             )
         },
@@ -199,9 +199,9 @@ pub(super) fn style_of(cut: Cut) -> CutStyle {
             ..locks(
                 |d| line(d, 38.0, 0.0, -28.0),
                 Centre,
-                96.0,
+                125.0,
                 1.15,
-                0.036,
+                0.05,
                 0.08,
             )
         },
@@ -277,27 +277,30 @@ pub(super) fn style_of(cut: Cut) -> CutStyle {
                 0.05,
             )
         },
-        Cut::Receding => locks(
-            |d| {
-                mix(
+        Cut::Receding => CutStyle {
+            messy: 0.08,
+            ..locks(
+                |d| {
                     mix(
-                        mix(52.0, 74.0, step(5.0, 28.0, d)),
-                        10.0,
-                        step(36.0, 68.0, d),
-                    ),
-                    -26.0,
-                    step(96.0, 126.0, d),
-                )
-            },
-            Back,
-            130.0,
-            0.4,
-            0.034,
-            0.05,
-        ),
+                        mix(
+                            mix(52.0, 74.0, step(5.0, 28.0, d)),
+                            10.0,
+                            step(36.0, 68.0, d),
+                        ),
+                        -26.0,
+                        step(96.0, 126.0, d),
+                    )
+                },
+                Back,
+                130.0,
+                0.4,
+                0.034,
+                0.03,
+            )
+        },
         Cut::Tonsure => CutStyle {
             high: Some(|d| mix(44.0, 50.0, step(60.0, 110.0, d))),
-            messy: 0.25,
+            messy: 0.08,
             fringe: Some(0.17),
             ..locks(
                 |d| {
@@ -311,7 +314,7 @@ pub(super) fn style_of(cut: Cut) -> CutStyle {
                 170.0,
                 0.26,
                 0.034,
-                0.07,
+                0.03,
             )
         },
         Cut::Forelock => CutStyle {
