@@ -214,10 +214,10 @@ impl Pose {
 
 /// Children: at an age, the height beside a grown person, how many heads tall beside one, and the length of the legs.
 const GROWN: [[f64; 4]; 5] = [
-    [3.0, 0.55, 0.7, 0.92],
-    [6.0, 0.66, 0.79, 0.96],
-    [10.0, 0.79, 0.88, 0.99],
-    [14.0, 0.92, 0.95, 1.01],
+    [3.0, 0.55, 0.66, 0.92],
+    [6.0, 0.66, 0.76, 0.96],
+    [10.0, 0.79, 0.86, 0.99],
+    [14.0, 0.92, 0.94, 1.01],
     [17.0, 1.0, 1.0, 1.0],
 ];
 impl Person {
@@ -229,9 +229,13 @@ impl Person {
         let (a, b) = (GROWN[i], GROWN[i + 1]);
         mixv(a, b, clamp((self.age - a[0]) / (b[0] - a[0]), 0.0, 1.0))
     }
-    /// The height beside a grown person.
+    /// The height beside a grown person: by age and by the person's own, a little less again when old.
     pub fn size(&self) -> f64 {
-        self.grown()[1] * self.height
+        self.grown()[1] * self.height * (1.0 - 0.035 * self.aged())
+    }
+    /// How far old age has made the body smaller.
+    pub(super) fn aged(&self) -> f64 {
+        step(60.0, 85.0, self.age)
     }
     /// How many heads tall, and how long the legs are, beside a grown person.
     pub(super) fn growth(&self) -> [f64; 2] {

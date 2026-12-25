@@ -55,6 +55,19 @@ fn a_narrow_waist_is_narrower_at_the_waist_only() {
 }
 
 #[test]
+fn an_old_person_is_a_little_smaller_and_narrower() {
+    let at = |age| Person {
+        age,
+        ..Person::PLAIN
+    };
+    let (old, young) = (at(80.0), at(30.0));
+    let size = old.size() / young.size();
+    let broad = Body::new(&old, &grown()).broad / Body::new(&young, &grown()).broad;
+    assert!((0.96..=0.98).contains(&size), "size {size}");
+    assert!((0.94..=0.96).contains(&broad), "broad {broad}");
+}
+
+#[test]
 fn shoulder_joints_are_a_head_and_a_half_apart() {
     let body = Body::new(&Person::PLAIN, &grown());
     let apart = 2.0 * body.socket(1.0)[0] / body.h;

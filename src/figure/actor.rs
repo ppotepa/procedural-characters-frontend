@@ -235,7 +235,10 @@ impl Body {
             leg: hip_y - ankle,
             thick,
             w,
-            broad: w * style.shown(person.shoulders, style.broad, Person::SHOULDERS),
+            // the shoulders of the old draw in
+            broad: w
+                * style.shown(person.shoulders, style.broad, Person::SHOULDERS)
+                * (1.0 - 0.06 * person.aged()),
             wide: w * style.shown(person.hips, style.hip_wide, Person::HIPS),
             fall: hip_y / trunk / 1.312,
             arm: 0.336 * k,
