@@ -231,7 +231,7 @@ impl Person {
     }
     /// The height beside a grown person.
     pub fn size(&self) -> f64 {
-        self.grown()[1]
+        self.grown()[1] * self.height
     }
     /// How many heads tall, and how long the legs are, beside a grown person.
     pub(super) fn growth(&self) -> [f64; 2] {

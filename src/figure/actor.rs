@@ -246,7 +246,7 @@ impl Body {
     /// shoulder.
     pub fn socket(&self, s: f64) -> V3 {
         let up = 0.39 * self.trunk - 0.03 * (self.thick - 1.0);
-        [s * 0.114 * self.broad, up, 0.0]
+        [s * 0.104 * self.broad, up, 0.0]
     }
     /// The hip joint from the middle of the pelvis, on the side `s`.
     pub fn hip(&self, s: f64) -> V3 {

@@ -180,9 +180,15 @@ impl<'a> Build<'a> {
         let (a, b) = (axis(&self.k, self.up, 0.86), self.at(0.0, -0.2, -0.07));
         let make = Tube::new(9.0, 14.0, self.k.f.chest[0]);
         let way = move |v: f64| [mixv(a, b, v), unit(sub(b, a))];
+        // wider where it goes into the shoulders, thinner on a child, and as thick as the person's own
+        let (own, young) = (self.who.person.neck, self.who.person.young());
         tube(scene, "neck", self.mats.skin, &way, &make, |v, a| {
             let cord = 0.09 * bump(apart(a, 0.0) - 38.0, 14.0) * bump(v - 0.6, 0.4);
-            self.r(0.0355) * (1.0 + 0.22 * (1.0 - step(0.0, 0.5, v))) * (1.0 + cord)
+            self.r(0.0355)
+                * own
+                * (1.0 - 0.25 * young)
+                * (0.9 + 0.32 * (1.0 - step(0.0, 0.5, v)))
+                * (1.0 + cord)
         });
     }
 }
@@ -267,14 +273,14 @@ fn figure(scene: &mut Scene, who: &Actor, pose: &Pose, clock: f64, seen: &Seen) 
     if let Some(lap) = &lap {
         drape::settle(scene, from, b.worn(), lap);
     }
-    // laid on the ground if it lies, as tall as its age, and where it stands among others
+    // laid on the ground if it lies, as tall as its age and its own height, and where it stands among others
     let (size, shift) = (who.person.size(), b.shift);
     let place = who.at.map_or([0.0; 3], |[x, z]| {
         let way = mm(&rx(seen.pitch * RAD), &ry(seen.yaw * RAD - who.turn));
         app(&way, [x, 0.0, z])
     });
     let set = |p: V3| add(mul(add(p, shift), size), place);
-    if who.at.is_some() || b.down > 0.0 || size < 1.0 {
+    if who.at.is_some() || b.down > 0.0 || size != 1.0 {
         for v in &mut scene.vertices[from..] {
             v.at = set(v.place()).map(|x| x as f32);
         }
