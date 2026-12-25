@@ -26,6 +26,11 @@ pub fn line(d: f64, front: f64, side: f64, nape: f64) -> f64 {
     )
 }
 
+/// The same, drawn back at the temples as a short cut shows it.
+pub fn line_temples(d: f64, front: f64, side: f64, nape: f64) -> f64 {
+    line(d, front, side, nape) + 7.0 * step(24.0, 38.0, d) * (1.0 - step(38.0, 56.0, d))
+}
+
 /// The skin under the hair: where it shows roots, and how much of the skin is seen through them.
 #[derive(Clone, Copy, Debug)]
 pub struct Scalp {
@@ -218,7 +223,10 @@ fn lock_way(skull: &Skull, cut: &CutStyle, covered: bool, i: f64, root: V3) -> (
             v[0] += if p[0] >= 0.0 { 1.6 } else { -1.6 };
             v[2] -= 0.5;
         }
-        if cut.stop.is_some_and(|stop| p[1] < stop) {
+        // a short cut without a fringe is trimmed round the ear: no lock goes on over it
+        let ear =
+            cut.fringe.is_none() && p[0].abs() > 0.28 && p[1] < 0.08 && (p[2] + 0.035).abs() < 0.1;
+        if cut.stop.is_some_and(|stop| p[1] < stop || ear) {
             break;
         }
         way = unit(v);

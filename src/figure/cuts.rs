@@ -1,5 +1,5 @@
 //! The cuts of hair, as data: where each grows, how its locks run and what it has besides them.
-use super::hair::{line, Hairline, Run};
+use super::hair::{line, line_temples, Hairline, Run};
 use super::math::{mix, step};
 use super::person::Cut;
 
@@ -73,8 +73,9 @@ pub(super) fn style_of(cut: Cut) -> CutStyle {
     match cut {
         Cut::Crop => CutStyle {
             messy: 0.3,
+            stop: Some(-0.06),
             ..locks(
-                |d| line(d, 42.0, 6.0, -26.0),
+                |d| line_temples(d, 42.0, 12.0, -26.0),
                 Side,
                 150.0,
                 0.34,
@@ -82,7 +83,7 @@ pub(super) fn style_of(cut: Cut) -> CutStyle {
                 0.08,
             )
         },
-        Cut::Buzz => roots(|d| line(d, 45.0, 12.0, -22.0), 0.3),
+        Cut::Buzz => roots(|d| line_temples(d, 45.0, 12.0, -22.0), 0.3),
         Cut::Bob => CutStyle {
             fall: 1.0,
             ..locks(
@@ -123,7 +124,17 @@ pub(super) fn style_of(cut: Cut) -> CutStyle {
             steps: 10,
             ..locks(|d| line(d, 40.0, 0.0, -32.0), Down, 230.0, 0.5, 0.036, 0.15)
         },
-        Cut::SidePart => locks(|d| line(d, 42.0, 4.0, -28.0), Side, 160.0, 0.52, 0.036, 0.1),
+        Cut::SidePart => CutStyle {
+            stop: Some(-0.1),
+            ..locks(
+                |d| line_temples(d, 42.0, 10.0, -28.0),
+                Side,
+                160.0,
+                0.52,
+                0.036,
+                0.1,
+            )
+        },
         Cut::Pixie => CutStyle {
             messy: 0.55,
             fringe: Some(0.17),
@@ -197,13 +208,7 @@ pub(super) fn style_of(cut: Cut) -> CutStyle {
         Cut::CentrePart => CutStyle {
             fall: 1.0,
             ..locks(
-                |d| {
-                    mix(
-                        mix(54.0, 8.0, step(6.0, 58.0, d)),
-                        -30.0,
-                        step(96.0, 126.0, d),
-                    )
-                },
+                |d| line(d, 41.0, 6.0, -30.0),
                 Centre,
                 160.0,
                 1.05,
