@@ -426,14 +426,13 @@ fn all() -> &'static Tally {
 
 /// The faults that the mock-up has as well: the same numbers at the same places. None may be added, and none may grow; one
 /// that is mended leaves this list.
-const KNOWN: [Known; 12] = [
+const KNOWN: [Known; 11] = [
     ("arm L into table", 6, 9.0),
     ("arm R into board", 3, 7.0),
     ("arm through collar", 6, 4.0),
     ("arm through cuff", 7, 9.0),
     ("back through pack", 32, 19.0),
     ("clothes through cloak", 7, 23.0),
-    ("head through hat", 1, 3.0),
     ("leg through trunk", 17, 38.0),
     ("shoulders through hair", 13, 5.0),
     ("trunk into table", 1, 9.0),
@@ -450,10 +449,9 @@ fn nothing_shows_through_or_goes_into_another_beyond_what_is_known() {
 }
 
 #[test]
-#[ignore = "96 times in 2784 pictures, as in the mock-up: leg through trunk 17 times up to 38 cells, clothes through cloak \
+#[ignore = "95 times in 2784 pictures, as in the mock-up: leg through trunk 17 times up to 38 cells, clothes through cloak \
             7 up to 23, back through pack 32 up to 19, arm through cuff 7 up to 9, trunk through belt 11 up to 8, \
-            shoulders through hair 13 up to 5, trunk through front 2 up to 5, arm through collar 6 up to 4, head \
-            through hat 1 up to 3"]
+            shoulders through hair 13 up to 5, trunk through front 2 up to 5, arm through collar 6 up to 4"]
 fn nothing_shows_through_what_lies_over_it() {
     let all = all().of(" through ");
     assert!(all.faults.is_empty(), "\n{}", all.lines());

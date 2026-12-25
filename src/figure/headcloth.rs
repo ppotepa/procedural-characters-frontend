@@ -5,7 +5,9 @@ use super::cloth::{reach, ridge, taut, Row};
 use super::coat::{grain, grained};
 use super::hair::Hairline;
 use super::hats::{bare, button, cap, colored, drawn, held, ribbon, Cloths};
-use super::math::{add, apart, bump, clamp, dot, len, mix, mixv, mul, noise, step, sub, unit, RAD};
+use super::math::{
+    add, apart, bump, clamp, dot, len, mix, mixv, mul, noise, step, sub, unit, Curve, RAD, V3,
+};
 use super::person::Over;
 use super::scene::{Scene, Sheet, Stuff};
 use super::trunk::axis;
@@ -18,12 +20,34 @@ pub(super) fn coif(scene: &mut Scene, b: &Build, c: &Cloths, low: Hairline) {
         }
         hit.light += (ridge(noise(u * 0.05, v * 3.0)) - 0.4) * 0.12;
     });
-    cap(scene, b, (linen, "hat"), (16.0, 30.0), low, |_, _, _, v| {
-        1.1 + 0.03 * bump(v - 0.93, 0.05) - 0.03 * step(0.97, 1.0, v)
-    });
+    cap(
+        scene,
+        b,
+        (linen, "hat"),
+        (16.0, 30.0),
+        low,
+        |d, lat, _, v| {
+            // the ears lie under it
+            let ear = 0.09 * bump(d - 94.0, 34.0) * bump(lat + 8.0, 30.0);
+            1.1 + ear + 0.03 * bump(v - 0.93, 0.05) - 0.03 * step(0.97, 1.0, v)
+        },
+    );
+    // the strap goes round the jaw, close enough in its places that no jaw comes out between them
+    let strap = Curve::<3, 4>([
+        [0.0, 74.0, -14.0],
+        [1.0, 66.0, -32.0],
+        [2.0, 48.0, -50.0],
+        [3.0, 14.0, -66.0],
+    ]);
     for s in [-1.0, 1.0] {
-        let pts = [[74.0, -14.0], [66.0, -32.0], [48.0, -50.0], [14.0, -66.0]]
-            .map(|[l, lat]| mul(b.skull.on(s * l, lat), 1.05));
+        let pts: [V3; 13] = std::array::from_fn(|i| {
+            let [l, lat] = strap.at::<2>(i as f64 / 4.0);
+            // it comes from the edge of the cap
+            mul(
+                b.skull.on(s * l, lat),
+                mix(1.13, 1.055, step(0.0, 5.0, i as f64)),
+            )
+        });
         ribbon(scene, b, (c.felt, "hat"), &pts, 0.022, 0.3);
     }
     button(
@@ -119,14 +143,14 @@ pub(super) fn kerchief(
         scene,
         b,
         c.felt,
-        [0.0, -0.6, 0.33],
+        [0.0, -0.57, 0.305],
         [0.06, 0.05, 0.045],
         2.4,
         (7.0, 10.0),
     );
     for s in [-1.0, 1.0] {
         let pts = [
-            [0.0, -0.6, 0.35],
+            [0.0, -0.57, 0.325],
             [s * 0.07, -0.72, 0.38],
             [s * 0.1, -0.92, 0.38],
         ];

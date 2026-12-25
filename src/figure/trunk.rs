@@ -2,7 +2,7 @@
 use super::cloth::{lifted, reach, ridge, taut, Row};
 use super::clothes::{Belt, Clothes};
 use super::math::{
-    add, app, bump, clamp, dot, mix, mixv, mul, noise, step, sub, unit, Curve, RAD, ROUND, V3,
+    add, app, bump, clamp, dot, len, mix, mixv, mul, noise, step, sub, unit, Curve, RAD, ROUND, V3,
 };
 use super::pose::{Skeleton, L, R};
 use super::scene::{Scene, Sheet, Vertex};
@@ -125,6 +125,9 @@ impl Trunk {
         }
         let from = rows.iter().position(|q| q.y < 0.4).unwrap_or(0);
         rest_on(scene, &mut rows[from..], limbs, who);
+        if who.down > 0.0 && who.down < 1.0 {
+            fall_from(&mut rows, step(0.0, 0.15, who.down * (1.0 - who.down)));
+        }
         let mut trunk = Self {
             hem,
             ys,
@@ -291,6 +294,9 @@ impl Trunk {
     }
 }
 
+/// How much wider cloth over raised thighs grows at most, for each length down.
+const STEEPEST: f64 = 0.9;
+
 /// The cloth rests on what is beneath it, and falls back below a raised knee.
 fn rest_on(scene: &Scene, part: &mut [Row], limbs: &[Range<usize>], who: &Wearer) {
     let limbs: Vec<_> = limbs.iter().map(|r| (r.clone(), 9.0)).collect();
@@ -317,6 +323,22 @@ fn rest_on(scene: &Scene, part: &mut [Row], limbs: &[Range<usize>], who: &Wearer
                 n[k] = n[k].max(above[k] * FALL);
             }
             row.r[k] = row.r[k].max(n[k] + row.fold[k].max(0.0));
+        }
+    }
+}
+
+/// On one who crouches on the way down to lie, or up again, the cloth goes from the chest to the raised thighs in one
+/// slope; it does not lie on them as on a shelf. `much` of it is done.
+fn fall_from(rows: &mut [Row], much: f64) {
+    for i in (0..rows.len() - 1).rev().filter(|i| *i > 0) {
+        let (above, below) = rows.split_at_mut(i + 1);
+        let (row, next) = (&mut above[i], &below[0]);
+        if row.y > 0.75 {
+            break;
+        }
+        let far = len(sub(row.c, next.c)) * STEEPEST;
+        for (r, under) in row.r.iter_mut().zip(&next.r) {
+            *r = mix(*r, r.max(under - far), much);
         }
     }
 }
