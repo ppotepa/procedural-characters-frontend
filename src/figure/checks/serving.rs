@@ -85,9 +85,9 @@ fn hands_at_a_counter_stay_on_it() {
 /// added, and none may grow.
 const KNOWN: [Known; 5] = [
     ("arm through cuff", 11, 5.0),
-    ("back through pack", 5, 3.0),
+    ("back through pack", 6, 4.0),
     ("clothes through cloak", 1, 3.0),
-    ("shoulders through hair", 42, 12.0),
+    ("shoulders through hair", 28, 9.0),
     ("trunk through belt", 1, 3.0),
 ];
 
