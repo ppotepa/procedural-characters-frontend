@@ -10,7 +10,7 @@ use super::super::sit::Seat;
 use super::super::style::Style;
 use super::super::{build_figure, Seen};
 use super::crowd::{armed, feels_of, ties};
-use super::{over_people, Known, Tally};
+use super::{of_the_mock_up, over_people, Known, Tally};
 use std::sync::OnceLock;
 
 /// The size of the pictures: points to a body's height, the height, the ground, the width for one and for two.
@@ -315,7 +315,7 @@ fn person_of(who: u32) -> Person {
 
 fn alone(looker: &mut Looker, style: &Style, who: u32) {
     let (person, feel, i) = (person_of(who), feels_of(who), who - 1);
-    for (a, &action) in Action::ALL.iter().enumerate() {
+    for (a, action) in of_the_mock_up().enumerate() {
         let person = armed(&person, action);
         for q in 0..2 {
             let sides: Vec<u32> = if often(action) {
@@ -343,7 +343,7 @@ fn alone(looker: &mut Looker, style: &Style, who: u32) {
 
 /// Two of them: walking together, standing, and one who works while the other stands by.
 fn together(looker: &mut Looker, style: &Style, who: u32) {
-    let works: Vec<Action> = Action::ALL.iter().copied().filter(|a| !often(*a)).collect();
+    let works: Vec<Action> = of_the_mock_up().filter(|a| !often(*a)).collect();
     let persons = [person_of(who), Person::someone(who + 500)];
     let feels = [feels_of(who), feels_of(who + 500)];
     for s in 0..6 {

@@ -20,6 +20,7 @@ words!(
         Tend "tend",
         Sew "sew",
         Haul "haul",
+        Serve "serve",
         Listen "listen",
         Defend "defend",
         Hit "hit",
@@ -73,6 +74,8 @@ pub struct Actor<'a> {
     pub place: bool,
     /// What they sit on. It does not count for one who walks or lies.
     pub seat: Option<Seat>,
+    /// The top of the counter they serve behind, over the floor, in heights of a grown person. The counter itself is not drawn.
+    pub counter: Option<f64>,
 }
 
 /// A change from one action to another: the same person at the old one, and how far the change has come, 0 to 1 in even
@@ -101,6 +104,7 @@ impl<'a> Actor<'a> {
             from: None,
             place: true,
             seat: None,
+            counter: None,
         }
     }
 

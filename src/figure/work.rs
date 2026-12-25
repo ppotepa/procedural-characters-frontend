@@ -42,7 +42,7 @@ pub fn tool_of(who: &Actor) -> Option<Tool> {
         Action::Sew => Some(Tool::Needle),
         Action::Tend => Some(Tool::Dough),
         Action::Haul => Some(Tool::Load),
-        Action::Sleep | Action::Death => None,
+        Action::Serve | Action::Sleep | Action::Death => None,
         _ => match who.person.held {
             Held::None => None,
             Held::Sword => Some(Tool::Sword),
@@ -140,6 +140,7 @@ pub fn time(action: Action) -> f64 {
         Action::Tend => 2.0,
         Action::Sew => 1.6,
         Action::Haul => 1.3,
+        Action::Serve => 2.0,
         _ => gait::time(action),
     }
 }
@@ -149,6 +150,7 @@ pub fn pose(action: Action, phase: f64, who: &Actor, beat: f64) -> Pose {
     match action {
         Action::Strike => blow::strike(phase, who),
         Action::Haul => gait::haul_step(phase, who, beat),
+        Action::Serve => super::flow::stand(phase, who, beat),
         _ => Pose::REST,
     }
 }

@@ -1,5 +1,5 @@
 //! What touches neither the figure nor the ground, how far a load stands off the back, and straps that miss it.
-use super::super::actor::{Action, Actor, Body};
+use super::super::actor::{Actor, Body};
 use super::super::math::{dot, hash, len, mul, rx, sub, V3};
 use super::super::person::{Carry, Over, Person};
 use super::super::pose::Skeleton;
@@ -7,7 +7,7 @@ use super::super::scene::Scene;
 use super::super::style::Style;
 use super::super::{build_figure, Seen};
 use super::crowd::{armed, feels_of};
-use super::{over_people, Known, Tally};
+use super::{of_the_mock_up, over_people, Known, Tally};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::OnceLock;
 
@@ -251,7 +251,7 @@ fn look(tally: &mut Tally, who: &Actor, clock: f64, place: &str) {
 fn person(tally: &mut Tally, who: u32) {
     let loads = [Carry::Backpack, Carry::Basket, Carry::Sack, Carry::Shield];
     let (plain, feel, i) = (Person::someone(who), feels_of(who), who - 1);
-    for &action in Action::ALL {
+    for action in of_the_mock_up() {
         for q in 0..2 {
             let mut one = armed(&plain, action);
             if q == 1 || !loads.contains(&one.carry) {

@@ -30,7 +30,7 @@ impl Action {
     }
     /// A work with a place where it is done, unlike a blow with a sword.
     pub fn works(self) -> bool {
-        self.busy() && !matches!(self, Action::Strike | Action::Defend)
+        self.busy() && !matches!(self, Action::Strike | Action::Defend | Action::Serve)
     }
     /// The body is on the ground.
     pub fn lies(self) -> bool {

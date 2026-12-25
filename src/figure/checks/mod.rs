@@ -9,12 +9,19 @@ mod floating;
 mod looks;
 mod moving;
 
+use super::actor::Action;
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::thread;
 
 /// How many people are looked at.
 const PEOPLE: u32 = 24;
+
+/// The actions of the mock-up, for the measures laid beside its own. `Serve` came later and is looked at in a check of
+/// its own; among these it would shift which picture is taken of whom.
+fn of_the_mock_up() -> impl Iterator<Item = Action> {
+    Action::ALL.iter().copied().filter(|a| *a != Action::Serve)
+}
 
 /// How often a fault was found, how large it was at most, and where that was.
 #[derive(Clone, Debug, Default, PartialEq)]
