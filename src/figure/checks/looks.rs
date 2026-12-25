@@ -17,7 +17,7 @@ use std::sync::OnceLock;
 const SCALE: f64 = 260.0;
 const HIGH: usize = 340;
 const GROUND: f64 = 310.0;
-const ONE: usize = 300;
+pub(super) const ONE: usize = 300;
 const TWO: usize = 420;
 /// So many points make a cell, a point of the picture as the game shows it, and so many cells a fault.
 const CELL: f64 = 7.3;
@@ -166,9 +166,9 @@ struct Depth {
 
 /// One picture, and what was found in all so far.
 #[derive(Default)]
-struct Looker {
+pub(super) struct Looker {
     points: Points,
-    tally: Tally,
+    pub(super) tally: Tally,
 }
 impl Looker {
     fn draw(&mut self, scene: &Scene, width: usize) {
@@ -184,7 +184,7 @@ impl Looker {
         self.draw(scene, width);
     }
 
-    fn look(&mut self, mut scene: Scene, width: usize, place: &str) {
+    pub(super) fn look(&mut self, mut scene: Scene, width: usize, place: &str) {
         self.tally.pictures += 1;
         if scene
             .vertices
@@ -302,7 +302,7 @@ fn often(action: Action) -> bool {
 }
 
 /// The person of a number as the mock-up changes them for this check: a third in cloaks, some children.
-fn person_of(who: u32) -> Person {
+pub(super) fn person_of(who: u32) -> Person {
     let mut person = Person::someone(who);
     if (who - 1).is_multiple_of(3) {
         person.over = Over::Cloak;

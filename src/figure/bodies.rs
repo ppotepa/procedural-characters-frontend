@@ -12,6 +12,11 @@ use super::work::{
 };
 use std::f64::consts::{PI, TAU};
 
+mod serve;
+pub use serve::serve;
+#[cfg(test)]
+pub use serve::{EDGE, STRIP};
+
 /// The places of the station of a work, from the body's measures, in the figure's own space.
 fn station(action: Action, m: &Measures) -> Bench {
     let s = m.body.k;

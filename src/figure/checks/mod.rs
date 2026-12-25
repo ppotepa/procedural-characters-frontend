@@ -8,6 +8,7 @@ mod crowd;
 mod floating;
 mod looks;
 mod moving;
+mod serving;
 
 use super::actor::Action;
 use std::collections::BTreeMap;

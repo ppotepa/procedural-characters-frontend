@@ -491,8 +491,26 @@ fn upright(p: &mut Pose, m: &Measures) {
     }
 }
 
+/// The top of a counter nobody has measured, in heights of the body without the head.
+const COUNTER: f64 = 0.55;
+
+/// The hands of one who serves, at the counter of the world; what is on the back weighs on them too.
+fn serving(p: &mut Pose, who: &Actor, beat: f64, clock: f64) {
+    if let Some(load) = burden(who.person.carry) {
+        carried(p, who, &load, clock);
+    }
+    let m = Measures::new(who);
+    let top = who.counter.map(|top| top / who.person.size());
+    bodies::serve(p, who, &m, top.unwrap_or(COUNTER * m.body.k), beat);
+    upright(p, &m);
+}
+
 /// The last layer: the work at its place, or what a load does to any other action.
 pub fn worked(p: &mut Pose, who: &Actor, beat: f64, clock: f64) {
+    if who.action == Action::Serve {
+        serving(p, who, beat, clock);
+        return;
+    }
     if !who.action.works() {
         let Some(load) = burden(who.person.carry) else {
             return;
