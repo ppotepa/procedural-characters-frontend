@@ -85,7 +85,7 @@ impl Run {
                 [
                     side * mix(0.12, 1.15, step(-0.5, 0.15, u[2])),
                     -0.6,
-                    mix(-0.25, -0.75, step(0.0, 0.3, u[2])),
+                    mix(-0.25, -0.5, step(0.0, 0.3, u[2])),
                 ]
             }
             Run::Forward => [0.25, -0.35, 1.0],
@@ -223,7 +223,7 @@ fn lock_way(skull: &Skull, cut: &CutStyle, covered: bool, i: f64, root: V3) -> (
         let fringe = cut.fringe.unwrap_or(0.2);
         // what hangs long is held further from the face
         let (wide, back) = if cut.fall >= 1.0 {
-            (0.42, 0.9)
+            (0.42, 0.8)
         } else {
             (0.36, 0.5)
         };
@@ -625,7 +625,7 @@ fn lay(scene: &mut Scene, b: &Build, cut: &CutStyle, hat: &Covered) {
         let outs: Vec<V3> = lock.outs.iter().map(|u| app(&head, *u)).collect();
         let id = lock.id as i64;
         let fall = Fall {
-            gap: 0.006 + 0.011 * table(id * 13),
+            gap: 0.012 + 0.011 * table(id * 13),
             part: 86.0 + 24.0 * (table(id * 5) - 0.5),
         };
         let [way, outs] = b.lying.hang(&pts, &outs, fall);
