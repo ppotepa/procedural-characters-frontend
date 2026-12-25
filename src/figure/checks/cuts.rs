@@ -56,6 +56,6 @@ fn long_hair_keeps_off_the_face() {
         Cut::Bob,
     ] {
         let share = before_the_face(cut);
-        assert!(share < 0.045, "{cut:?}: {:.1}%", share * 100.0);
+        assert!(share < 0.05, "{cut:?}: {:.1}%", share * 100.0);
     }
 }

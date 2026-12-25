@@ -103,10 +103,10 @@ fn table(i: i64) -> f64 {
 pub fn lock_grain(u: f64, v: f64, hit: &mut Hit) {
     let id = (u / 4.0).floor();
     let x = u - id * 4.0 - 1.0;
-    hit.light = (table(id as i64 * 7) - 0.5) * 0.3
+    hit.light = (table(id as i64 * 7) - 0.5) * 0.2
         + (noise(x * 3.2 + id * 9.0, v * 3.0 + id) - 0.5) * 0.34
         - 0.1 * x * x
-        - if v < 0.12 { 0.12 } else { 0.0 }
+        - 0.16 * (1.0 - step(0.0, 0.22, v))
         + 0.07 * v;
 }
 
