@@ -112,7 +112,7 @@ pub fn lock_grain(u: f64, v: f64, hit: &mut Hit) {
 
 /// How wide a lock is along its length.
 pub fn taper(width: f64) -> impl Fn(f64) -> f64 {
-    move |t| width * if t < 0.15 { 0.65 + 2.3 * t } else { 1.0 } * (1.0 - 0.55 * t.powf(3.0))
+    move |t| width * if t < 0.15 { 0.65 + 2.3 * t } else { 1.0 } * (1.0 - 0.7 * t.powf(2.7))
 }
 
 /// One lock as it grows on the head, before it is laid on the body.
