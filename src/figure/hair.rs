@@ -81,7 +81,12 @@ impl Run {
             Run::Side => [if u[0] > 0.3 { 1.1 } else { -1.25 }, -0.55, -0.22],
             Run::Centre => {
                 let side = if u[0] > 0.0 { 1.0 } else { -1.0 };
-                [side * mix(0.12, 1.15, step(-0.5, 0.15, u[2])), -0.6, -0.25]
+                // those rooted over the brow and the temples run back
+                [
+                    side * mix(0.12, 1.15, step(-0.5, 0.15, u[2])),
+                    -0.6,
+                    mix(-0.25, -0.75, step(0.0, 0.3, u[2])),
+                ]
             }
             Run::Forward => [0.25, -0.35, 1.0],
         };
@@ -216,12 +221,18 @@ fn lock_way(skull: &Skull, cut: &CutStyle, covered: bool, i: f64, root: V3) -> (
             ],
         );
         let fringe = cut.fringe.unwrap_or(0.2);
-        if p[2] > 0.08 && p[1] < fringe + 0.06 && p[0].abs() < 0.36 {
+        // what hangs long is held further from the face
+        let (wide, back) = if cut.fall >= 1.0 {
+            (0.42, 0.9)
+        } else {
+            (0.36, 0.5)
+        };
+        if p[2] > 0.08 && p[1] < fringe + 0.06 && p[0].abs() < wide {
             if cut.fringe.is_some() {
                 break;
             }
             v[0] += if p[0] >= 0.0 { 1.6 } else { -1.6 };
-            v[2] -= 0.5;
+            v[2] -= back;
         }
         // a short cut without a fringe is trimmed round the ear: no lock goes on over it
         let ear =
