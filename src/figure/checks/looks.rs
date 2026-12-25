@@ -184,7 +184,18 @@ impl Looker {
         self.draw(scene, width);
     }
 
-    fn look(&mut self, mut scene: Scene, width: usize, place: &str) {
+    fn look(&mut self, scene: Scene, width: usize, place: &str) {
+        self.look_for(scene, width, place, &APART);
+    }
+
+    /// Looks for what shows through, and for the pairs that must stay apart.
+    fn look_for(
+        &mut self,
+        mut scene: Scene,
+        width: usize,
+        place: &str,
+        pairs: &[(Names, Names)],
+    ) {
         self.tally.pictures += 1;
         if scene
             .vertices
@@ -225,11 +236,18 @@ impl Looker {
             let what = || format!("{} through {}", under.say, over.say);
             found(&mut self.tally, what, count, place);
         }
-        self.apart(&mut scene, &of, width, place);
+        self.apart(&mut scene, &of, width, place, pairs);
     }
 
     /// One part takes the depth from its back to its front; two parts that share much of it are inside each other.
-    fn apart(&mut self, scene: &mut Scene, of: &[Vec<Triangle>], width: usize, place: &str) {
+    fn apart(
+        &mut self,
+        scene: &mut Scene,
+        of: &[Vec<Triangle>],
+        width: usize,
+        place: &str,
+        pairs: &[(Names, Names)],
+    ) {
         let parts = scene.parts.clone();
         let mut depths: Vec<Option<Depth>> = parts.iter().map(|_| None).collect();
         let named = |names: &Names| -> Vec<usize> {
@@ -237,7 +255,7 @@ impl Looker {
                 .filter(|i| names.holds(&parts[*i]))
                 .collect()
         };
-        for (one, other) in &APART {
+        for (one, other) in pairs {
             let (one, other) = (named(one), named(other));
             if other.is_empty() {
                 continue;
@@ -335,7 +353,7 @@ fn alone(looker: &mut Looker, style: &Style, who: u32) {
                 let mut scene = Scene::new(1.0);
                 build_figure(&mut scene, &one, at * 2.0 + f64::from(i) * 1.7, &seen);
                 let place = format!("person {who} {} {at:.2} yaw {}", action.word(), side * 45);
-                looker.look(scene, ONE, &place);
+                looker.look_for(scene, ONE, &place, &AT_REST);
             }
         }
     }
@@ -436,8 +454,14 @@ fn nothing_solid_goes_into_another() {
     assert!(all.faults.is_empty(), "\n{}", all.lines());
 }
 
+/// The hands of one who sits rest on the thighs, not in them.
+const AT_REST: [(Names, Names); 1] = [(
+    Names::new("hand", &["hand"], &[]),
+    Names::new("thigh", &[], &["leg L", "leg R"]),
+)];
+
 /// One who sits: on a bare seat, at a table, and eating there; idle, listening and talking, from four sides.
-fn sitting(looker: &mut Looker, style: &Style, who: u32) {
+fn sitting(looker: &mut Looker, style: &Style, who: u32, seat: f64) {
     let (person, feel, i) = (person_of(who), feels_of(who), who - 1);
     let person = armed(&person, Action::Idle);
     for (s, (table, eats)) in [(None, false), (Some(TABLE), false), (Some(TABLE), true)]
@@ -453,7 +477,7 @@ fn sitting(looker: &mut Looker, style: &Style, who: u32) {
             let mut one = Actor::new(style, &person, &feel, action);
             (one.phase, one.cycle, one.talk) = (at, f64::from((i + s as u32) % 9), talk);
             one.seat = Some(Seat {
-                top: SEAT,
+                top: seat,
                 table,
                 eats,
             });
@@ -479,7 +503,21 @@ fn sitting(looker: &mut Looker, style: &Style, who: u32) {
             // nothing goes under the floor or down through the seat
             let mut scene = Scene::new(1.0);
             build_figure(&mut scene, &one, now, &Seen::default());
-            let top = SEAT + 0.001;
+            let top = seat + 0.001;
+            if table.is_some() {
+                for t in &scene.triangles {
+                    if scene.parts[usize::from(t.part)].starts_with("hand ") {
+                        for i in t.of {
+                            let [_, y, z] = scene.vertices[i as usize].place();
+                            assert!(
+                                !(z > 0.13 && y < TABLE - 0.006),
+                                "person {who} has a {} in the table at {y} {z}, seat {table:?} eats {eats} {talk}",
+                                scene.parts[usize::from(t.part)]
+                            );
+                        }
+                    }
+                }
+            }
             for v in &scene.vertices {
                 let [x, y, z] = v.place();
                 assert!(y > -0.006, "person {who} under the floor by {y}");
@@ -492,28 +530,82 @@ fn sitting(looker: &mut Looker, style: &Style, who: u32) {
     }
 }
 
-/// The heights of a stool and of a table, in heights of a grown person.
+/// The heights of a stool, of a bench and of a table, in heights of a grown person.
 const SEAT: f64 = 0.45 / 1.75;
+const BENCH: f64 = 0.48 / 1.75;
 const TABLE: f64 = 0.765 / 1.75;
 
 #[test]
 fn one_who_sits_shows_nothing_through_and_keeps_out_of_the_seat() {
     let all = over_people(|who| {
         let mut looker = Looker::default();
-        sitting(&mut looker, &Style::PLAIN, who);
+        for seat in [SEAT, BENCH] {
+            sitting(&mut looker, &Style::PLAIN, who, seat);
+        }
         looker.tally
     });
-    assert_eq!(all.pictures, 24 * 3 * 3 * 4);
-    let beyond = all.beyond(&KNOWN_SEATED);
-    assert!(beyond.is_empty(), "{beyond:?} of\n{}", all.lines());
+    assert_eq!(all.pictures, 2 * 24 * 3 * 3 * 4);
+    assert!(all.faults.is_empty(), "\n{}", all.lines());
 }
 
-/// What is still wrong with one who sits, in the 864 pictures. None may be added, and none may grow.
-const KNOWN_SEATED: [Known; 6] = [
-    ("arm through collar", 8, 7.0),
-    ("arm through cuff", 43, 14.0),
-    ("clothes through cloak", 53, 30.0),
-    ("leg through trunk", 36, 7.0),
-    ("trunk through belt", 150, 19.0),
-    ("trunk through front", 37, 12.0),
-];
+#[test]
+fn tmp_arms() {
+    use super::super::actor::Body;
+    use super::super::pose::{Skeleton, L, R};
+    let style = super::super::style::ready()[1].style(1.0);
+    for who in [6_u32, 7, 9] {
+        let (person, feel) = (person_of(who), feels_of(who));
+        let mut one = Actor::new(&style, &person, &feel, Action::Sleep);
+        one.phase = 0.3;
+        let pose = one.pose(1.0);
+        let body = Body::new(&person, &style);
+        let view = pose.lay();
+        let k = Skeleton::new(&body, &pose, &view);
+        let j = &k.j;
+        let y = |v: [f64; 3]| [v[0], v[1] - j.chest[1], v[2]];
+        println!("person {who} head {:?} h {} sh {:?} {:?} el {:?} {:?} ha {:?} {:?} hip {:?}", y(j.head), k.m.h, y(j.shoulder[L]), y(j.shoulder[R]), y(j.elbow[L]), y(j.elbow[R]), y(j.hand[L]), y(j.hand[R]), y(j.pelvis));
+    }
+    for n in [L, R] {
+        let mut best: Vec<(f64, [f64; 3], String)> = Vec::new();
+        let steps = |a: f64, b: f64| (0..=10).map(move |i| a + (b - a) * f64::from(i) / 10.0);
+        for x in steps(-0.6, 0.4) {
+            for yy in steps(-0.9, 0.4) {
+                for z in steps(0.0, 0.9) {
+                    let mut cost = 0.0;
+                    let mut say = String::new();
+                    for who in [6_u32, 7, 9] {
+                        let (person, feel) = (person_of(who), feels_of(who));
+                        let mut one = Actor::new(&style, &person, &feel, Action::Sleep);
+                        one.phase = 0.3;
+                        let mut pose = one.pose(1.0);
+                        pose.hand[n] = [x, yy, z];
+                        let body = Body::new(&person, &style);
+                        let view = pose.lay();
+                        let k = Skeleton::new(&body, &pose, &view);
+                        let j = &k.j;
+                        let c = j.chest[1];
+                        let (el, ha, sh) = (j.elbow[n][1] - c, j.hand[n][1] - c, j.shoulder[n][1] - c);
+                        let top = sh > 0.0;
+                        // the upper arm lies along the body, the lower one puts its hand under the cheek
+                        let dist = |a: [f64; 3], b: [f64; 3]| (0..3).map(|i| (a[i] - b[i]).powi(2)).sum::<f64>().sqrt();
+                        if top {
+                            let want = [j.pelvis[0], j.chest[1] - 0.03, j.pelvis[2]];
+                            let belly = [0.5 * (j.chest[0] + want[0]), j.chest[1] - 0.02, 0.5 * (j.chest[2] + want[2])];
+                            let d = ((j.hand[n][0] - belly[0]).powi(2) + (j.hand[n][2] - belly[2]).powi(2)).sqrt();
+                            cost += (el - sh).max(0.0) * 8.0 + (ha - 0.05).max(0.0) * 8.0 + (-0.09 - ha).max(0.0) * 8.0 + (-0.04 - el).max(0.0) * 8.0 + d;
+                        } else {
+                            let cheek = [j.head[0], j.head[1] - 0.5 * k.m.h, j.head[2]];
+                            cost += dist(j.hand[n], cheek) + (el - 0.0).max(0.0) * 8.0 + (ha - 0.0).max(0.0) * 4.0 + (-0.11 - el).max(0.0) * 8.0;
+                        }
+                        say += &format!(" [{who} top {top} el {el:.3} ha {ha:.3} sh {sh:.3}]");
+                    }
+                    best.push((cost, [x, yy, z], say));
+                }
+            }
+        }
+        best.sort_by(|a, b| a.0.total_cmp(&b.0));
+        for b in best.iter().take(3) {
+            println!("BEST {n} {:?} {:?}{}", b.0, b.1, b.2);
+        }
+    }
+}

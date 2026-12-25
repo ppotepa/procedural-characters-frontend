@@ -53,6 +53,7 @@ pub(super) fn seated(p: &mut Pose, who: &Actor, seat: &Seat) {
         p.foot[n] = [0.025, 0.0, ahead / m.leg, 0.0];
     }
     p.toes = [-0.08; 2];
+    p.shoulder = [[-0.015, 0.0]; 2];
     p.seat = Some(py);
     hands(p, who, &m, seat, size);
 }
@@ -66,8 +67,7 @@ fn hands(p: &mut Pose, who: &Actor, m: &Body, seat: &Seat, size: f64) {
     }
     // who eats looks down at the plate
     if seat.eats && table.is_some() {
-        p.spine[0] += 0.03;
-        p.head[0] += 0.08;
+        p.head[0] += 0.05;
     }
     let free = Pose {
         grip: [None; 2],
@@ -76,12 +76,8 @@ fn hands(p: &mut Pose, who: &Actor, m: &Body, seat: &Seat, size: f64) {
     let same = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
     let k = Skeleton::new(m, &free, &same);
     let skirt = Clothes::of(who.person.outfit).hem < -0.3;
-    let over = if skirt { 0.085 } else { 0.058 } * m.thick;
+    let over = if skirt { 0.098 } else { 0.064 } * m.thick;
     for n in [L, R] {
-        // who talks keeps the right hand for talking
-        if who.talk && n == R {
-            continue;
-        }
         let s = SIDE[n];
         let lap: V3 = add(mixv(k.j.hip[n], k.j.knee[n], 0.58), [s * 0.006, over, 0.0]);
         let mut at = match table {
@@ -94,11 +90,17 @@ fn hands(p: &mut Pose, who: &Actor, m: &Body, seat: &Seat, size: f64) {
                 // up to the mouth in the middle of each round, and at rest on the table between
                 let t = who.time() + 0.5 * who.lot(640.0, 0.0);
                 let on = ease(clamp(1.0 - (t - t.floor() - 0.5).abs() * 4.0, 0.0, 1.0));
-                let plate = [-0.05, top + 0.03, REACH + 0.01];
-                let mouth = add(k.j.head, [-0.015, -0.33 * m.h, 0.62 * m.h]);
+                let plate = [-0.05, top + 0.042, REACH + 0.01];
+                let mouth = add(k.j.head, [-0.03, -0.3 * m.h, 1.0 * m.h]);
                 at = mixv(plate, mouth, on);
                 fingers = Fingers::Curl(0.55);
             }
+        }
+        // who talks lifts the right hand off what it rested on and moves it as they speak
+        if who.talk && n == R {
+            let t = std::f64::consts::TAU * (who.time() * 0.9 + who.lot(641.0, 0.0));
+            at = add(at, [0.012 * t.cos(), 0.075 + 0.025 * t.sin(), 0.0]);
+            fingers = Fingers::Flat([0.0, 0.35, 1.0], [-s * 0.6, 0.6, 0.0]);
         }
         p.grip[n] = Some(at);
         p.fingers[n] = Some(fingers);

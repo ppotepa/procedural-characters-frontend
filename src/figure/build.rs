@@ -198,6 +198,7 @@ fn figure(scene: &mut Scene, who: &Actor, pose: &Pose, clock: f64, seen: &Seen) 
     let from = scene.vertices.len();
     dress::legs(scene, &mut b);
     b.mats.coat = dress::coat(scene, &b);
+    let lap = pose.seat.map(|hips| drape::Lap::new(&b.k, &b.view, hips));
     let wearer = Wearer {
         style: who.style,
         build: who
@@ -212,7 +213,7 @@ fn figure(scene: &mut Scene, who: &Actor, pose: &Pose, clock: f64, seen: &Seen) 
         ground: b.stand[1],
         beat: b.beat,
     };
-    // the skirt of one who sits is not pushed out by the legs: it is laid over them afterwards
+    // the skirt of one who sits is not pushed out by the legs where it hangs: it is bent over them as it is sewn
     let limbs: &[Range<usize>] = if pose.seat.is_some() { &[] } else { &b.limbs };
     b.trunk = Trunk::new(scene, &wearer, &b.clothes, b.mats.coat, limbs);
     let first = scene.vertices.len();
@@ -259,8 +260,8 @@ fn figure(scene: &mut Scene, who: &Actor, pose: &Pose, clock: f64, seen: &Seen) 
     if who.place {
         bench::station(scene, &mut b);
     }
-    if let Some(hips) = pose.seat {
-        drape::lap(scene, from, &b.k, &b.view, hips);
+    if let Some(lap) = &lap {
+        drape::settle(scene, from, b.worn(), lap);
     }
     // laid on the ground if it lies, as tall as its age, and where it stands among others
     let (size, shift) = (who.person.size(), b.shift);
