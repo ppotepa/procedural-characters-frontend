@@ -7,7 +7,7 @@ use super::math::{
     add, app, clamp, cross, dot, hash, mix, mixv, mul, noise, step, sub, unit, RAD, V3,
 };
 use super::person::{Cut, Person};
-use super::scene::{Hit, Scene, Stuff};
+use super::scene::{Hit, Scene, Sheet, Stuff};
 use super::skull::{outside, Skull};
 use super::{cloth::smooth_path, lying::Fall};
 use std::f64::consts::{PI, TAU};
@@ -189,7 +189,9 @@ fn lock_way(skull: &Skull, cut: &CutStyle, covered: bool, i: f64, root: V3) -> (
             );
         }
         pts.push(q);
-        outs.push(u);
+        // what hangs well below the head faces away from the neck, not down along itself
+        let away = unit([p[0], (p[1] - 0.02).max(-0.12), p[2] + 0.03]);
+        outs.push(unit(mixv(u, away, step(-0.95, -1.35, p[1]))));
         let hang = if cut.fall > 0.0 {
             clamp(
                 if p[1] < 0.12 { 0.75 } else { 0.0 } + t * 1.2 * cut.fall,
@@ -550,6 +552,42 @@ pub fn hair(scene: &mut Scene, b: &mut Build, hat: &Covered) {
     }
 }
 
+/// How far the hair of a cut stands off the skull at a place, in shares of the head's width: nothing at the hairline,
+/// and less than nothing, so inside the skull, where none grows or a hat sits.
+fn depth(cut: &CutStyle, cover: Option<Hairline>, lon: f64, lat: f64) -> f64 {
+    let d = lon.abs();
+    let mut in_from_edge = lat - (cut.low)(d);
+    if let Some(high) = cut.high {
+        in_from_edge = in_from_edge.min(high(d) - lat);
+    }
+    if let Some(cover) = cover {
+        in_from_edge = in_from_edge.min(cover(d) - lat);
+    }
+    if in_from_edge <= 0.0 {
+        return -0.03;
+    }
+    (0.012 + 0.6 * cut.lift) * step(0.0, 12.0, in_from_edge)
+}
+
+/// The mass of the hair under its locks, so that no skin shows between them.
+fn mass(scene: &mut Scene, b: &Build, cut: &CutStyle, hat: &Covered) {
+    let skull = &b.skull;
+    let sheet = Sheet {
+        rows_at: Some(skull.ys.clone()),
+        cols_at: Some(skull.lons.clone()),
+        ..Sheet::new(0.0, 0.0)
+    };
+    let bound = b.who.person.bandage && !hats::colored(b.who.person.hat);
+    // a part of its own: the checks take "hair" for what hangs and lies on the body
+    scene.surf("scalp", b.mats.hair, &sheet, |_, _, r, c| {
+        let lat = clamp(skull.ys[r] * 2.0, -1.0, 1.0).asin() / RAD;
+        let k = 1.0 + depth(cut, hat.cover, skull.lons[c], lat);
+        let p = skull.point(r, c);
+        let p = [p[0] * k, 0.1 + (p[1] - 0.1) * k, (p[2] + 0.032) * k - 0.032];
+        free(b, if bound { tied(b, p) } else { p })
+    });
+}
+
 /// Grows the locks of a cut and lays them on the body.
 fn lay(scene: &mut Scene, b: &Build, cut: &CutStyle, hat: &Covered) {
     let person = b.who.person;
@@ -558,6 +596,7 @@ fn lay(scene: &mut Scene, b: &Build, cut: &CutStyle, hat: &Covered) {
     let bound = person.bandage && !hats::colored(person.hat);
     let head = b.k.f.head;
     let h = b.k.m.h;
+    mass(scene, b, cut, hat);
     for lock in grow(&b.skull, cut, hat.cover, strands) {
         let pts: Vec<V3> = lock
             .pts
@@ -567,7 +606,7 @@ fn lay(scene: &mut Scene, b: &Build, cut: &CutStyle, hat: &Covered) {
         let outs: Vec<V3> = lock.outs.iter().map(|u| app(&head, *u)).collect();
         let id = lock.id as i64;
         let fall = Fall {
-            gap: 0.004 + 0.011 * table(id * 13),
+            gap: 0.006 + 0.011 * table(id * 13),
             part: 86.0 + 24.0 * (table(id * 5) - 0.5),
         };
         let [way, outs] = b.lying.hang(&pts, &outs, fall);

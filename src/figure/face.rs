@@ -117,7 +117,12 @@ fn paints(scene: &mut Scene, b: &Build, mood: &state::FaceMood, thin: f64) -> Pa
         red: m(blend(c.skin, [0xb0, 0x3a, 0x34], 0.65), Stuff::Skin, 1.4),
         rosy: m(blend(c.skin, [0xd2, 0x57, 0x4c], 0.3), Stuff::Skin, 1.0),
         spot: m(blend(c.skin, [0x7a, 0x40, 0x20], 0.45), Stuff::Skin, 1.0),
-        scalp: m(blend(c.hair, c.skin, thin), Stuff::Skin, 1.0),
+        // under a full head of hair no skin is seen
+        scalp: if thin < 0.1 {
+            m(blend(c.hair, night, 0.12), Stuff::Hair, 1.0)
+        } else {
+            m(blend(c.hair, c.skin, thin), Stuff::Skin, 1.0)
+        },
         stub: m(blend(c.skin, c.hair, 0.42), Stuff::Skin, 1.0),
         under: m(blend(c.skin, c.hair, 0.75), Stuff::Skin, 1.0),
         hot: (mood.flush > 0.2).then(|| {

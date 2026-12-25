@@ -84,7 +84,7 @@ const COVERS: [(Names, Names, f64); 13] = [
         9.0,
     ),
     (
-        Names::new("head", &[], &["head", "ear", "hair"]),
+        Names::new("head", &[], &["head", "ear", "hair", "scalp"]),
         Names::new("hat", &[], &["hat", "hat band", "hat roll"]),
         9.0,
     ),

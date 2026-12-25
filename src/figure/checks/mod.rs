@@ -6,6 +6,7 @@
 //! are built with optimization (`Cargo.toml`).
 mod crowd;
 mod floating;
+mod hair;
 mod looks;
 mod moving;
 mod resting;

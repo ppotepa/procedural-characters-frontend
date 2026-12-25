@@ -226,6 +226,8 @@ impl Lying {
         for _ in 0..3 {
             for k in first..path.len() - 1 {
                 path[k] = mixv(path[k], mixv(path[k - 1], path[k + 1], 0.5), 0.6);
+                // a lock that touches here and there does not turn over at each touch
+                ways[k] = unit(mixv(ways[k], mixv(ways[k - 1], ways[k + 1], 0.5), 0.6));
             }
         }
         for p in &mut path[first..] {
