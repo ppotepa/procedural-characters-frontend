@@ -40,7 +40,7 @@ fn style_of(hat: Hat) -> HatStyle {
     match hat {
         Hat::None => plain,
         Hat::Coif => HatStyle {
-            low: Some(|d| line(d, 35.0, -14.0, -34.0)),
+            low: Some(|d| line(d, 35.0, -26.0, -34.0)),
             ..of(|c| c.linen)
         },
         Hat::Kerchief => HatStyle {

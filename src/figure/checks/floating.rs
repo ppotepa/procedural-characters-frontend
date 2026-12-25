@@ -290,8 +290,7 @@ fn all() -> &'static Tally {
 
 /// The faults that the mock-up has as well: the same numbers at the same places. None may be added, and none may grow; one
 /// that is mended leaves this list.
-const KNOWN: [Known; 3] = [
-    ("floats: hat", 8, 0.0),
+const KNOWN: [Known; 2] = [
     ("hardly leans: backpack", 2, 0.0148),
     ("off the back: backpack", 5, 0.0369),
 ];
@@ -305,7 +304,7 @@ fn nothing_floats_and_no_load_stands_off_beyond_what_is_known() {
 }
 
 #[test]
-#[ignore = "in 816 pictures, as in the mock-up: a hat floats 8 times, a backpack stands up to 3.7% of the height off the \
+#[ignore = "in 816 pictures, as in the mock-up: a backpack stands up to 3.7% of the height off the \
             back 5 times and hardly leans on it twice, up to 1.5%"]
 fn nothing_floats_and_every_load_lies_on_the_back() {
     let all = all();
