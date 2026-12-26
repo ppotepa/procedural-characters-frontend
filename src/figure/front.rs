@@ -8,8 +8,7 @@ use super::hair::{free, tied, Hairline};
 use super::hairdo::{Front, Hairdo, Run, Shave};
 use super::hats::{self, Covered};
 use super::math::{add, app, clamp, dot, len, mix, mixv, mul, noise, step, sub, unit, RAD, V3};
-use super::person::Hat;
-use super::scalp::{inside, low};
+use super::scalp::{inside, inside_at, low_at, natural, shaven_side};
 use super::scene::{Scene, Sheet};
 use super::skull::outside;
 use std::f64::consts::PI;
@@ -26,10 +25,6 @@ pub(super) fn front(scene: &mut Scene, b: &Build, cut: &Hairdo, hat: &Covered) {
     if cut.front == Front::Tendrils {
         return tendrils(scene, b, &brow, hat);
     }
-    // coif, kerchief and helmet lie close round the face: nothing is laid over the brow under them
-    if closes(b) {
-        return;
-    }
     // on a head gone bald at the brow there is none, and hair on end has nothing lying on it
     if cut.gone >= 3.0 || cut.stand >= STANDING {
         return;
@@ -45,11 +40,6 @@ pub(super) fn front(scene: &mut Scene, b: &Build, cut: &Hairdo, hat: &Covered) {
         Front::Quiff => quiff(scene, b, &brow),
         Front::Lock => lock(scene, b, &brow),
     }
-}
-
-/// Whether the hat lies close round the head, its back behind the face.
-fn closes(b: &Build) -> bool {
-    matches!(b.who.person.hat, Hat::Coif | Hat::Kerchief | Hat::Helmet)
 }
 
 /// The measures of a cut as far as the brow needs them, all within what gives a sane head.
@@ -96,16 +86,15 @@ impl<'a> Brow<'a> {
 
     /// The latitude of the hairline as it is now, at a longitude.
     fn hairline(&self, lon: f64) -> f64 {
-        let d = lon.abs();
-        let line = low(self.cut, d);
-        (line - inside(self.cut, d, line).min(0.0)).min(68.0)
+        let line = low_at(self.cut, lon);
+        (line - inside_at(self.cut, lon, line).min(0.0)).min(68.0)
     }
 
     /// A root no higher than hair grows there.
     fn rooted(&self, lon: f64, lat: f64) -> f64 {
         let line = self.hairline(lon);
         let mut at = lat;
-        while at > line + 2.0 && inside(self.cut, lon.abs(), at) <= 0.0 {
+        while at > line + 2.0 && inside_at(self.cut, lon, at) <= 0.0 {
             at -= 2.0;
         }
         at
@@ -132,6 +121,11 @@ impl<'a> Brow<'a> {
     /// Whether anything that ends at a place is seen under the hat.
     fn shows(&self, lon: f64, tip: f64) -> bool {
         self.edge.is_none_or(|edge| tip < edge(lon.abs()) - 2.5)
+    }
+
+    /// Whether a shave on one side takes the hair from before the temple here: no front goes there.
+    fn shaved(&self, lon: f64) -> bool {
+        shaven_side(self.cut, lon) && low_at(self.cut, lon) > natural(self.cut, lon.abs()) + 3.0
     }
 
     /// How far the mass on the skull stands off it at a place, in head heights.
@@ -203,15 +197,32 @@ fn mass(
     brow: &Brow,
     at: impl Fn(f64, f64) -> Spot,
 ) {
+    let across = |c: usize| c as f64 / (cols - 1) as f64;
     if !(0..cols).any(|c| {
-        let end = at(c as f64 / (cols - 1) as f64, 1.0);
-        brow.shows(end.lon, end.lat)
+        let end = at(across(c), 1.0);
+        brow.shows(end.lon, end.lat) && !brow.shaved(end.lon)
     }) {
         return;
     }
+    // where a shave begins the form ends: what would lie over it is drawn back to the last place that has hair
+    let kept = [0.5, 0.0, 1.0]
+        .into_iter()
+        .find(|u| !brow.shaved(at(*u, 1.0).lon));
     let free = at;
     let at = |u: f64, t: f64| {
-        let s = free(u, t);
+        let mut s = free(u, t);
+        if let Some(kept) = kept.filter(|_| brow.shaved(s.lon)) {
+            let [mut good, mut bad] = [kept, u];
+            for _ in 0..12 {
+                let half = (good + bad) / 2.0;
+                if brow.shaved(free(half, t).lon) {
+                    bad = half;
+                } else {
+                    good = half;
+                }
+            }
+            s = free(good, t);
+        }
         let (lat, top) = brow.under_hat(s.lon, s.lat, s.top);
         Spot {
             lat,
@@ -463,6 +474,11 @@ fn curled(scene: &mut Scene, b: &Build, brow: &Brow, half: f64, thick: f64) {
         let k = i as f64;
         let x = 2.0 * (k + 0.5) / count as f64 - 1.0;
         let lon = 0.75 * half * x;
+        // no ring where a shave begins, or half over it
+        let ring = size / 0.0072;
+        if brow.shaved(lon - ring) || brow.shaved(lon + ring) {
+            continue;
+        }
         let line = brow.hairline(lon);
         // no two quite alike
         let size = size * [1.15, 0.72, 0.95, 1.3, 0.8, 1.05][i % 6];
@@ -800,21 +816,17 @@ fn tendrils(scene: &mut Scene, b: &Build, brow: &Brow, hat: &Covered) {
     let long = 1.0 - clamp(cut.brow / Hairdo::BROW[1], 0.0, 1.0);
     let ropes = clamp(cut.ropes, 0.0, 1.0);
     let strands = ROPE * clamp(cut.lock, 0.02, 0.09) / 0.05;
-    // under a hat that closes round the face they are slighter
-    let slim = if closes(b) { 0.36 } else { 1.0 };
-    let wide =
-        (slim * (0.024 + 0.5 * clamp(cut.lock, 0.02, 0.09))).max(ropes * 0.3 * strands * BUNDLE);
+    let wide = (0.024 + 0.5 * clamp(cut.lock, 0.02, 0.09)).max(ropes * 0.3 * strands * BUNDLE);
     let head = b.k.f.head;
     for s in [-1.0, 1.0] {
         let lon = s * TEMPLE;
         let line = brow.hairline(lon);
-        // none where no hair grows, or where a hat lies over the place before the ear
+        // none where no hair grows or a side is shaven, or where a hat lies over the place before the ear
         let edge = hat.cover.map_or(90.0, |c| c(TEMPLE) - 1.0);
-        if inside(cut, TEMPLE, line + 6.0) <= 0.0 || edge < 0.0 {
+        if shaven_side(cut, lon) || inside_at(cut, lon, line + 6.0) <= 0.0 || edge < 0.0 {
             continue;
         }
-        // (there a spiral has no room either)
-        let curl = if closes(b) { 0.0 } else { brow.curl };
+        let curl = brow.curl;
         let wave = clamp(cut.wave, 0.0, 0.1);
         let from = y_of((line + 4.0).min(edge));
         let end = mix(-0.14, -0.56, long) * (1.0 + 0.07 * s * brow.side);
