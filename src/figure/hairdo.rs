@@ -33,6 +33,8 @@ words!(
         Quiff "quiff",
         /// One lock that falls on the brow.
         Lock "lock",
+        /// Combed away, but for one thin strand before each ear that hangs beside the face.
+        Tendrils "tendrils",
     }
 );
 words!(
@@ -81,6 +83,8 @@ words!(
         Strip "strip",
         /// All but a tuft over the brow and a wreath round the head.
         Tuft "tuft",
+        /// One side of the head, from the temple to behind the ear, up to a line: the side the hair is not combed to.
+        OneSide "oneSide",
     }
 );
 words!(

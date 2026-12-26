@@ -15,13 +15,20 @@ use std::f64::consts::PI;
 
 /// Lays what a cut has over the brow.
 pub(super) fn front(scene: &mut Scene, b: &Build, cut: &Hairdo, hat: &Covered) {
-    // under a hat and on a head gone bald at the brow there is none
-    if hat.cover.is_some() || hat.hidden || cut.gone >= 3.0 {
+    if hat.hidden {
         return;
     }
     let brow = Brow::new(cut);
+    // strands at the temples are there under any hat that leaves the temples free
+    if cut.front == Front::Tendrils {
+        return tendrils(scene, b, &brow, hat);
+    }
+    // under a hat and on a head gone bald at the brow there is none, and hair on end has nothing lying on it
+    if hat.cover.is_some() || cut.gone >= 3.0 || cut.stand >= STANDING {
+        return;
+    }
     match cut.front {
-        Front::Away => {}
+        Front::Away | Front::Tendrils => {}
         Front::Fringe => fringe(scene, b, &brow),
         Front::Curtains => curtains(scene, b, &brow),
         Front::Swept => swept(scene, b, &brow),
@@ -51,6 +58,9 @@ struct Brow<'a> {
 /// The height of the lowest a form may come over the eyes.
 const LOWEST: f64 = 0.07;
 
+/// From this `stand` on nothing lies on the brow: the mass carries all of it.
+const STANDING: f64 = 0.6;
+
 impl<'a> Brow<'a> {
     fn new(cut: &'a Hairdo) -> Self {
         Self {
@@ -61,7 +71,8 @@ impl<'a> Brow<'a> {
             messy: clamp(cut.messy, 0.0, 1.5),
             curl: clamp(cut.curl, 0.0, 1.0),
             full: 1.0 - 0.6 * step(1.0, 3.0, cut.gone),
-            reach: step(0.01, 0.2, cut.top),
+            // hair that is half on end rises from the brow
+            reach: step(0.01, 0.2, cut.top) * (1.0 - step(0.0, STANDING, cut.stand)),
             long: step(0.4, 1.1, cut.top.max(cut.sides)),
         }
     }
@@ -231,7 +242,14 @@ fn mass(
         let upper = r <= TOP || r == rows - 1;
         if upper {
             let out = app(&head, outward(grid[r * cols + c]));
-            let merged = if joins { 0.85 } else { 0.6 };
+            // (a thin lock takes all its light from the head, or its narrow sides make it dark)
+            let merged = if (51.0..57.0).contains(&id) {
+                0.97
+            } else if joins {
+                0.85
+            } else {
+                0.6
+            };
             n = unit(mixv(n, out, if r == TOP { 0.35 } else { merged }));
         }
         vertex.slope = n.map(|x| x as f32);
@@ -386,16 +404,20 @@ fn curled(scene: &mut Scene, b: &Build, brow: &Brow, half: f64, thick: f64) {
         let lon = 0.75 * half * x;
         let line = brow.hairline(lon);
         // no two quite alike
-        let size = size * (0.75 + 0.5 * noise(k * 3.7, 2.5));
+        let size = size * [1.15, 0.72, 0.95, 1.3, 0.8, 1.05][i % 6];
         // the lowest the ring comes to
-        let low = brow.at + 0.03 * f64::from(u8::from(i % 2 == 1)) - 0.015;
+        let low = brow.at + [0.0, 0.05, -0.012, 0.01, 0.038, -0.005][i % 6];
         let low = mix(
             y_of(line),
             low.min(y_of(line) - 0.09).max(LOWEST),
             brow.reach,
         );
         // the ring turns away from the middle of the brow
-        let s = if x * brow.side < -0.15 { -1.0 } else { 1.0 } * brow.side;
+        let s = if x * brow.side < -0.15 || i % 4 == 2 {
+            -1.0
+        } else {
+            1.0
+        } * brow.side;
         let middle = lat_of(low + size);
         let off = brow.mass(b, lon, line + 8.0).max(0.014) + 0.45 * thick;
         const N: usize = 14;
@@ -407,7 +429,7 @@ fn curled(scene: &mut Scene, b: &Build, brow: &Brow, half: f64, thick: f64) {
                 let u = t / 0.3;
                 (-size, mix(line + 8.0, middle, u), mix(-0.012, 0.004, u))
             } else {
-                let turn = (t - 0.3) / 0.7 * (1.25 + 0.4 * noise(k * 1.9, 6.5)) * PI;
+                let turn = (t - 0.3) / 0.7 * [1.5, 1.05, 1.7, 1.2, 1.6, 0.95][i % 6] * PI;
                 let wide = size * (1.0 - 0.4 * step(2.0, 5.3, turn));
                 (
                     -wide * turn.cos(),
@@ -590,7 +612,7 @@ fn wisps(scene: &mut Scene, b: &Build, brow: &Brow) {
     for i in 0..count {
         let k = i as f64;
         let x = 2.0 * (k + 0.5) / count as f64 - 1.0;
-        let lon = x * 26.0 + 8.0 * brow.side + (noise(k * 1.7, 0.5) - 0.5) * 9.0;
+        let lon = x * 32.0 + 8.0 * brow.side + (noise(k * 1.7, 0.5) - 0.5) * 9.0;
         // they sweep the same way, along the brow, not quite alike
         let lean = -brow.side * (6.0 + 10.0 * noise(k * 2.3, 8.5) * (0.5 + brow.messy)) + x * 5.0;
         let line = brow.hairline(lon);
@@ -599,14 +621,15 @@ fn wisps(scene: &mut Scene, b: &Build, brow: &Brow) {
         let end = (brow.at - 0.02 + short).min(y_of(line) - 0.06).max(LOWEST);
         let tip = mix(line - 3.0, lat_of(end), brow.reach);
         let own = wide * (0.75 + 0.5 * noise(k * 5.1, 12.5));
-        mass(scene, b, 5, Flow::Down, 51.0 + k, true, None, |c, r| {
+        let start = scene.vertices.len();
+        mass(scene, b, 5, Flow::Down, 51.0 + k, false, None, |c, r| {
             let a = 2.0 * c - 1.0;
             // the rows lie closer toward the end, so that it is round
             let r = (r * PI / 2.0).sin();
             // the corners of its end are taken back, so that it is round
             let lat = mix(root, tip + 4.5 * a * a, 1.0 - (1.0 - r).powf(1.5));
             let at = lon + lean * r.powf(1.3) + 4.0 * brow.curl * brow.side * (r * PI * 1.5).sin();
-            let taper = (1.0 - r.powi(8)).max(0.0).sqrt().max(0.7);
+            let taper = (1.0 - 0.45 * r) * (1.0 - r.powi(8)).max(0.0).sqrt().max(0.7);
             let round = (1.0 - a * a * 0.8).sqrt();
             let lies = brow.mass(b, at, root).max(0.014) - 0.004;
             let skin = mix(lies, 0.012, step(0.0, 0.45, r));
@@ -618,6 +641,10 @@ fn wisps(scene: &mut Scene, b: &Build, brow: &Brow) {
                 under: 0.006,
             }
         });
+        // it lies in the band of light all the way, or so thin a thing is darker than the hair it grows from
+        for vertex in &mut scene.vertices[start..] {
+            vertex.on[1] = 0.2 + 0.12 * (vertex.on[1] - PLAIN as f32);
+        }
     }
 }
 
@@ -684,6 +711,96 @@ fn lock(scene: &mut Scene, b: &Build, brow: &Brow) {
     }
 }
 
+/// Where a strand before the ear leaves the hair, in degrees round from the front: beside the face, clear of the ear.
+const TEMPLE: f64 = 71.0;
+
+/// One thin strand before each ear, out of the hair at the temple and down beside the cheek: lower is longer, as for
+/// all that `brow` measures: at its most it ends at the cheekbone, at 0 under the jaw. One side is a little longer
+/// than the other.
+fn tendrils(scene: &mut Scene, b: &Build, brow: &Brow, hat: &Covered) {
+    let cut = brow.cut;
+    let long = 1.0 - clamp(cut.brow / Hairdo::BROW[1], 0.0, 1.0);
+    let ropes = clamp(cut.ropes, 0.0, 1.0);
+    let strands = ROPE * clamp(cut.lock, 0.02, 0.09) / 0.05;
+    let wide = (0.012 + 0.25 * clamp(cut.lock, 0.02, 0.09)).max(ropes * 0.3 * strands * BUNDLE);
+    let head = b.k.f.head;
+    for s in [-1.0, 1.0] {
+        let lon = s * TEMPLE;
+        let line = brow.hairline(lon);
+        // none where no hair grows, or where a hat sits down over the temple
+        if inside(cut, TEMPLE, line + 6.0) <= 0.0
+            || hat.cover.is_some_and(|c| c(TEMPLE) <= line + 2.0)
+        {
+            continue;
+        }
+        let curl = brow.curl;
+        let wave = clamp(cut.wave, 0.0, 0.1);
+        let from = y_of(line + 4.0);
+        let end = mix(-0.14, -0.56, long) * (1.0 + 0.07 * s * brow.side);
+        let end = end.min(from - 0.14);
+        let fall = from - end;
+        let count: usize = if curl > 0.2 { 28 } else { 14 };
+        // down to here it lies on the cheek; lower it hangs free from there
+        const CHEEK: f64 = -0.14;
+        let (mut pts, mut outs) = (Vec::new(), Vec::new());
+        for n in 0..count {
+            let t = n as f64 / (count - 1) as f64;
+            let y = mix(from, end, t);
+            // it starts inside the hair above the line, so that no root of it shows
+            let (lat, off) = if n == 0 {
+                (line + 12.0, brow.mass(b, lon, line + 12.0) - 0.014)
+            } else {
+                let on = lat_of(y.max(CHEEK));
+                let held = brow.mass(b, lon, on).max(0.0) * 0.6;
+                (on, mix(held.min(0.03), 0.02, step(0.0, 0.3, t)) + 0.006)
+            };
+            let mut p = over(b, lon + s * 3.0 * (t * PI).sin(), lat, off);
+            if n > 0 && y < CHEEK {
+                let under = CHEEK - y;
+                p = [p[0] + s * 0.006, y, p[2] + 0.07 * under];
+            }
+            let grown = step(0.0, 0.3, t);
+            // waved hair bends to and fro, curled hair goes round in a loose spiral
+            let phase = 2.0 * PI * t * fall;
+            let bend = wave * 0.5 * grown * (phase * clamp(cut.turns, 1.0, 4.0) + s).sin();
+            let turn = phase * 7.0 + s;
+            let round = 0.03 * curl * grown;
+            p = add(
+                p,
+                [
+                    s * (bend + round * (0.6 + turn.sin())),
+                    0.3 * round * turn.cos(),
+                    round * turn.cos(),
+                ],
+            );
+            outs.push(app(&head, outward(p)));
+            pts.push(put(b, p));
+        }
+        let h = b.k.m.h;
+        let id = 75.0 + s;
+        let shape = Shape {
+            wide: wide * h,
+            head: h,
+            thick: mix(0.6, 0.85, ropes),
+            blunt: 0.15,
+            merged: 0.5,
+            id,
+            kind: PLAIN,
+        };
+        let start = scene.vertices.len();
+        clump(scene, "hair", b.mats.mane, &pts, &outs, shape);
+        if ropes > 0.0 {
+            // one rope of the paint's from edge to edge
+            let across = 4.0 * wide / BUNDLE;
+            for vertex in &mut scene.vertices[start..] {
+                let share = (f64::from(vertex.on[0]) - id * 64.0) / across;
+                let lit = 0.5 + 0.5 * ((share * 360.0 - 180.0) * RAD).sin();
+                vertex.on[0] = ((id.floor() + lit) * strands) as f32;
+            }
+        }
+    }
+}
+
 /// The hair stood up from the brow and rolled back: a volume over the forehead, as high as the hair is lifted.
 fn quiff(scene: &mut Scene, b: &Build, brow: &Brow) {
     if brow.reach <= 0.0 || brow.hairline(0.0) >= 60.0 {
@@ -709,9 +826,10 @@ fn quiff(scene: &mut Scene, b: &Build, brow: &Brow) {
         let base = mix(0.01, mass, step(0.0, 0.3, r));
         // toward its sides it lies on the mass as that is there, down to nothing at the hairline, never under it:
         // the roll closes onto it as one body
-        let there = brow.mass(b, lon, lat) + 0.004;
+        let there = brow.mass(b, lon, lat) + 0.004 - 0.018 * step(0.72, 1.0, x.abs());
         let side = step(0.15, 0.75, x.abs());
-        let top = (mix(base, there, side) + high * across * wave * hump - 0.02 * sunk).max(0.005);
+        let top = (mix(base, there, side) + high * across * wave * hump - 0.02 * sunk)
+            .max(0.005 - 0.004 * step(0.72, 1.0, x.abs()));
         let curl = 0.016 * brow.curl * (lon / 6.0 + r * 9.0).sin() * hump;
         Spot {
             lon,

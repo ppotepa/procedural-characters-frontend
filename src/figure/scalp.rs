@@ -13,7 +13,18 @@ pub struct Scalp {
 impl Scalp {
     /// How many degrees a place lies inside what has roots; none are where that is not above 0.
     pub fn inside(&self, d: f64, lat: f64) -> f64 {
-        rooted(&self.cut, d, lat)
+        let edge = rooted(&self.cut, d, lat);
+        // where hair has gone, its roots are painted no further than the mass over them is thick
+        if self.cut.gone > 0.0 {
+            let full = Hairdo {
+                gone: 0.0,
+                ..self.cut
+            };
+            if rooted(&full, d, lat) - edge > 0.5 {
+                return edge - 3.0;
+            }
+        }
+        edge
     }
 }
 
@@ -109,12 +120,13 @@ fn within(low: f64, high: Option<f64>, bald: f64, d: f64, lat: f64) -> f64 {
         let cos =
             at[1].sin() * crown[1].sin() + at[1].cos() * crown[1].cos() * (at[0] - crown[0]).cos();
         let from_crown = clamp(cos, -1.0, 1.0).acos() / RAD;
-        edge = edge
-            .min(lat - low - back)
-            .min(top - lat)
-            .min(from_crown - spot);
-        // hair does not go in a ruled line: the edge of what is left is a little uneven
-        let uneven = noise(d * 0.11 + 7.0, lat * 0.11) - 0.5;
+        // where two ways of going bald meet, their edges run into one another with no sharp bay or tongue left
+        for other in [lat - low - back, top - lat, from_crown - spot] {
+            edge -= (10.0 - (edge - other).abs()).max(0.0).powi(2) / 40.0;
+            edge = edge.min(other);
+        }
+        // hair does not go in a ruled line: the edge of what is left wanders, slowly
+        let uneven = noise(d * 0.042 + 7.0, lat * 0.042) - 0.5;
         edge += 9.0 * uneven * step(0.0, 2.0, bald) * (1.0 - step(0.0, 12.0, edge.abs()));
     }
     edge
@@ -137,6 +149,32 @@ pub fn inside(cut: &Hairdo, d: f64, lat: f64) -> f64 {
             edge.min(cut.shave_to - aside)
         }
         _ => edge,
+    }
+}
+
+/// Whether a longitude, to the person's left of the face, is on the shaven side of a head shaven on one side: the side
+/// the hair is not combed to.
+pub fn shaven_side(cut: &Hairdo, lon: f64) -> bool {
+    cut.shave == Shave::OneSide && lon * if cut.side < 0.0 { 1.0 } else { -1.0 } > 0.0
+}
+
+/// `low` on the side a longitude lies on: the two differ only where one side of the head is shaven. The line of that
+/// shave runs from the temple back over the ear and comes down behind it to the hairline of the nape.
+pub fn low_at(cut: &Hairdo, lon: f64) -> f64 {
+    let d = lon.abs();
+    if !shaven_side(cut, lon) {
+        return low(cut, d);
+    }
+    let shave = mix(cut.shave_to, cut.line[2] - 6.0, step(86.0, 172.0, d));
+    natural(cut, d).max(mix(-90.0, shave, step(20.0, 38.0, d)))
+}
+
+/// `inside` on the side a longitude lies on.
+pub fn inside_at(cut: &Hairdo, lon: f64, lat: f64) -> f64 {
+    if shaven_side(cut, lon) {
+        within(low_at(cut, lon), None, cut.gone, lon.abs(), lat)
+    } else {
+        inside(cut, lon.abs(), lat)
     }
 }
 

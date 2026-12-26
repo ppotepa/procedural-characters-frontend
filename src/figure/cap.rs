@@ -8,7 +8,7 @@ use super::hats::{self, Covered};
 use super::math::{
     add, app, bump, clamp, cross, dot, hash, len, mix, mixv, mul, noise, step, sub, unit, RAD, V3,
 };
-use super::scalp::{inside, natural, rooted};
+use super::scalp::{inside_at, natural, rooted};
 use super::scene::{Scene, Sheet, Stuff};
 use super::ties::gathered;
 
@@ -81,6 +81,75 @@ fn spikes(u: V3) -> f64 {
     top
 }
 
+/// Whether hair stands in points so clearly that each is a cone of its own.
+fn coned(cut: &Hairdo) -> bool {
+    cut.stand * spiky(cut) > 0.6 && cut.curl < 0.1 && cut.shave == Shave::None
+}
+
+/// How much of a brush the hair is: on end, straight and too long to be bristles.
+fn brushed(cut: &Hairdo) -> f64 {
+    if cut.stand > BRISTLY && cut.curl <= CURLED && !coned(cut) {
+        step(0.11, 0.17, cut.top)
+    } else {
+        0.0
+    }
+}
+
+/// Where the points stand: longitude and latitude of one side; those off the middle have their mirror image.
+const SPIKES: [[f64; 2]; 7] = [
+    [0.0, 62.0],
+    [0.0, 86.0],
+    [58.0, 60.0],
+    [112.0, 66.0],
+    [88.0, 36.0],
+    [150.0, 40.0],
+    [180.0, 60.0],
+];
+
+/// The spikes of hair on end: each one clean cone of hair with a point, standing on the mass.
+fn cones(scene: &mut Scene, b: &Build, cut: &Hairdo) {
+    let places = SPIKES.iter().enumerate().flat_map(|(i, &[lon, lat])| {
+        let other = (lon > 0.0 && lon < 180.0).then_some((i, [-lon, lat]));
+        std::iter::once((i, [lon, lat])).chain(other)
+    });
+    for (i, [lon, lat]) in places {
+        if inside_at(cut, lon, lat) < 9.0 {
+            continue;
+        }
+        let on = b.skull.on(lon, lat);
+        let out = unit(sub(on, MIDDLE));
+        let deep = depth(cut, None, lon, lat).max(0.0);
+        let root: V3 =
+            std::array::from_fn(|k| MIDDLE[k] + (on[k] - MIDDLE[k]) * (1.0 + 0.4 * deep));
+        // they lean a little back and each its own way
+        let k = i as f64 * 5.7;
+        let axis = unit(add(
+            out,
+            [0.0, 0.1 * hash(k + 1.3), -0.3 * hash(k + 4.1) - 0.08],
+        ));
+        let side = unit(cross(axis, [1.0, 0.0, 0.01]));
+        let up = cross(side, axis);
+        let long = cut.length(lon.abs(), lat);
+        let high = clamp(3.0 * long, 0.2, 0.34) * (0.8 + 0.4 * hash(k + 7.9));
+        let wide = 0.115;
+        let sheet = Sheet::new(5.0, 10.0);
+        let mut on_hair = Vec::new();
+        let start = scene.surf("hair", b.mats.mane, &sheet, |v, a, _, _| {
+            let t = clamp(v, 0.0, 1.0);
+            let r = wide * (1.0 - t).powf(1.0);
+            let (sin, cos) = a.sin_cos();
+            let p = std::array::from_fn(|k| {
+                root[k] + axis[k] * high * t + r * (side[k] * cos + up[k] * sin)
+            });
+            on_hair.push([a * 2.2 + i as f64 * 31.0, CAP + 0.2 + 0.7 * t]);
+            free(b, p)
+        });
+        for (vertex, on) in scene.vertices[start..].iter_mut().zip(on_hair) {
+            vertex.on = on.map(|x| x as f32);
+        }
+    }
+}
+
 /// How far points stand out of hair on end.
 fn spiky(cut: &Hairdo) -> f64 {
     step(0.35, 1.2, cut.messy) * (1.0 - clamp(cut.curl, 0.0, 1.0))
@@ -90,13 +159,23 @@ fn spiky(cut: &Hairdo) -> f64 {
 /// and less than nothing, so inside the skull, where none grows or a hat sits.
 pub(super) fn depth(cut: &Hairdo, cover: Option<Hairline>, lon: f64, lat: f64) -> f64 {
     let d = lon.abs();
-    let mut edge = inside(cut, d, lat);
+    let mut edge = inside_at(cut, lon, lat);
+    // how far a place is at the edge of where hair has gone: there the mass goes down to nothing, evenly on both sides
+    // of its edge, so that the edge has no height and runs where the hair ends, not along the cells
+    let bare = if cut.gone > 0.0 && cover.is_none() {
+        let full = Hairdo { gone: 0.0, ..*cut };
+        step(0.0, 5.0, inside_at(&full, lon, lat) - edge)
+    } else {
+        0.0
+    };
+    let thinning = clamp(0.0045 * edge - 0.001, -0.03, 0.5);
     if let Some(cover) = cover {
         edge = edge.min(cover(d) - lat);
     }
     if edge <= 0.0 {
         // in step with the distance from the line, so that the mass crosses the skin on the line
-        return -0.002 - 0.028 * clamp(-edge / 4.0, 0.0, 1.0);
+        let under = -0.002 - 0.028 * clamp(-edge / 4.0, 0.0, 1.0);
+        return mix(under, thinning, bare);
     }
     let covered = cover.is_some();
     let long = cut.length(d, lat);
@@ -110,7 +189,10 @@ pub(super) fn depth(cut: &Hairdo, cover: Option<Hairline>, lon: f64, lat: f64) -
     let u = way(lon, lat);
     let mut out = off;
     let points = stand * spiky(cut);
-    if points > 0.0 {
+    if coned(cut) && !covered {
+        // the spikes stand on the mass, which lies low under them
+        out *= 0.55;
+    } else if points > 0.0 {
         // worn to the other side, the points are the mirror image
         let other = if cut.side < 0.0 { -1.0 } else { 1.0 };
         out *= 1.0 + points * (3.0 * spikes([u[0] * other, u[1], u[2]]) - 0.45);
@@ -125,7 +207,7 @@ pub(super) fn depth(cut: &Hairdo, cover: Option<Hairline>, lon: f64, lat: f64) -
     let swell = 7.0 + 100.0 * (off - 0.09).max(0.0) * (1.0 - step(60.0, 100.0, d));
     let grown = mix(
         step(0.0, swell, edge),
-        rounded(edge / (7.0 + 24.0 * off)),
+        rounded(edge / (7.0 + mix(24.0, 9.0, brushed(cut)) * off)),
         stand,
     );
     // to the line of a razor the mass thins to nothing over two or three cells, so that its edge lies on the skin; a
@@ -148,15 +230,8 @@ pub(super) fn depth(cut: &Hairdo, cover: Option<Hairline>, lon: f64, lat: f64) -
             faded
         }
     };
-    // where hair has gone the mass thins out to the bare skin, with no step round the patch
-    let rise = if cut.gone > 0.0 && !covered {
-        let full = Hairdo { gone: 0.0, ..*cut };
-        let bare = step(0.0, 6.0, inside(&full, d, lat) - inside(cut, d, lat));
-        mix(rise, rise * step(0.0, 18.0, edge), bare)
-    } else {
-        rise
-    };
-    -0.002 + (out.max(0.01) + 0.002) * rise
+    let deep = -0.002 + (out.max(0.01) + 0.002) * rise;
+    mix(deep, deep.min(thinning), bare)
 }
 
 /// Whether a place is of the tuft that a shaven head has left over its brow.
@@ -190,7 +265,7 @@ fn on_the_line(cut: &Hairdo, lons: &[f64], lats: &[f64]) -> Vec<(f64, bool)> {
         .collect();
     for (c, lon) in lons.iter().enumerate() {
         let d = lon.abs();
-        let grown = |lat: f64| inside(cut, d, lat) > 0.0;
+        let grown = |lat: f64| inside_at(cut, *lon, lat) > 0.0;
         for r in 1..lats.len() {
             let [a, b] = [lats[r - 1], lats[r]];
             if grown(a) == grown(b) || rooted(cut, d, (a + b) / 2.0) <= 0.5 {
@@ -218,6 +293,10 @@ fn on_the_line(cut: &Hairdo, lons: &[f64], lats: &[f64]) -> Vec<(f64, bool)> {
 
 /// Where the hair of a cut is parted, to the person's left of the middle, if it is.
 pub(super) fn parting(cut: &Hairdo) -> Option<f64> {
+    // with one side shaven it is parted at the edge of that side, and all of it falls to the other
+    if cut.shave == Shave::OneSide && matches!(cut.run, Run::Side | Run::Centre) {
+        return Some(if cut.side < 0.0 { 0.2 } else { -0.2 });
+    }
     match cut.run {
         Run::Centre => Some(0.0),
         Run::Side => Some(if cut.side < 0.0 { -0.11 } else { 0.11 }),
@@ -319,7 +398,7 @@ fn cap_on(cut: &Hairdo, p: V3, lon: f64, lat: f64, deep: f64) -> [f64; 2] {
         Run::Centre | Run::Side => {
             // away from the parting on both sides, and round its ends as round a crown
             let (back, front, r) = (-0.12, 0.33, 0.3);
-            let (dx, z) = (p[0] - parting(cut).map_or(0.0, f64::abs), p[2]);
+            let (dx, z) = (p[0] - parting(cut).map_or(0.0, |x| x * mirror), p[2]);
             let a = dx.abs();
             let quarter = std::f64::consts::FRAC_PI_2;
             let s = if z < back {
@@ -392,8 +471,17 @@ pub(super) fn mass(scene: &mut Scene, b: &Build, cut: &Hairdo, hat: &Covered) {
     };
     // no lower than the top of the skull and the length of the hair over it
     let top = 0.5 + clamp(cut.top, 0.0, 0.4);
+    let upright = hat.cover.is_none() && brushed(cut) > 0.5;
+    let hair = if upright {
+        brush(scene, b)
+    } else {
+        b.mats.mane
+    };
+    if coned(cut) && hat.cover.is_none() {
+        cones(scene, b, cut);
+    }
     // a part of its own: the checks take "hair" for what hangs and lies on the body
-    let start = scene.surf("scalp", b.mats.mane, &sheet, |_, _, r, c| {
+    let start = scene.surf("scalp", hair, &sheet, |_, _, r, c| {
         let lon = skull.lons[c];
         let (lat, edge) = at[r * nc + c];
         let p = if edge {
@@ -413,7 +501,7 @@ pub(super) fn mass(scene: &mut Scene, b: &Build, cut: &Hairdo, hat: &Covered) {
         let k = 1.0 + deep * (1.0 - 0.6 * groove);
         let mut p: V3 = std::array::from_fn(|i| MIDDLE[i] + (p[i] - MIDDLE[i]) * k);
         if level > 0.0 && lat > LEAN_FROM && deep > 0.003 {
-            let w = level * step(0.0, 14.0, inside(cut, lon.abs(), lat));
+            let w = level * step(0.0, 14.0, inside_at(cut, lon, lat));
             let to = levelled(b, cut, lon, lat, top);
             p = mixv(p, to, w);
         }
@@ -427,14 +515,19 @@ pub(super) fn mass(scene: &mut Scene, b: &Build, cut: &Hairdo, hat: &Covered) {
             } else {
                 depth(cut, hat.cover, skull.lons[c], lat)
             };
-            let on = cap_on(cut, skull.point(r, c), skull.lons[c], lat, deep);
+            let on = if upright {
+                let (turn, far) = (skull.lons[c] * RAD, 90.0 - lat);
+                [far * turn.sin(), far * turn.cos()]
+            } else {
+                cap_on(cut, skull.point(r, c), skull.lons[c], lat, deep)
+            };
             let vertex = &mut scene.vertices[start + r * nc + c];
             vertex.on = on.map(|x| x as f32);
             // where a razor has cut, the thinning edge faces down: lit by itself it would draw a dark line, so it takes
             // the light as one with the head
             if cut.shave != Shave::None && hat.cover.is_none() {
                 let d = skull.lons[c].abs();
-                let grown = inside(cut, d, lat);
+                let grown = inside_at(cut, skull.lons[c], lat);
                 let near = 0.85
                     * (1.0 - step(5.0, cut.fade.max(24.0), grown))
                     * step(0.0, 7.0, rooted(cut, d, lat) - grown);
@@ -451,6 +544,31 @@ pub(super) fn mass(scene: &mut Scene, b: &Build, cut: &Hairdo, hat: &Covered) {
             }
         }
     }
+}
+
+/// The paint of a brush: its strands stand on end, so that from the side they run up and down and from above only
+/// their tips are seen. It is painted on the head laid out flat from the crown, in degrees.
+fn brush(scene: &mut Scene, b: &Build) -> usize {
+    let paint = scene.material(
+        b.colors.hair.map(f64::from),
+        Stuff::Hair,
+        Some(Box::new(|x, y, hit| {
+            let far = x.hypot(y);
+            let turn = x.atan2(y) / RAD;
+            let tips =
+                noise(x * 0.3, y * 0.3) - 0.5 + 0.6 * (noise(x * 0.75 + 17.0, y * 0.75) - 0.5);
+            // a whole number of strands goes round, so that they close behind the head
+            let round = turn.to_radians().sin_cos();
+            let strands = noise(round.0 * 17.0 + 40.0, round.1 * 17.0 + far * 0.02) - 0.5
+                + 0.5 * (noise(round.0 * 41.0, round.1 * 41.0 + far * 0.04 + 9.0) - 0.5);
+            let side = step(30.0, 62.0, far);
+            let shine = 0.16 * bump(far - 44.0, 14.0);
+            hit.light =
+                mix(0.62 * tips, 0.5 * strands, side) + shine - 0.08 * step(90.0, 130.0, far);
+        })),
+    );
+    scene.materials[paint].weight = 1.2;
+    paint
 }
 
 /// How many colours the skin of a fade is painted in: so close that the grain of the stubble hides the steps.
@@ -508,7 +626,7 @@ fn fading(scene: &mut Scene, b: &Build, cut: &Hairdo) {
     // how far inside the hair a place is, how far inside what has roots, and whether a razor made the difference
     let place = |lat: f64, lon: f64| {
         let d = lon.abs();
-        let [edge, root] = [inside(cut, d, lat), rooted(cut, d, lat)];
+        let [edge, root] = [inside_at(cut, lon, lat), rooted(cut, d, lat)];
         (edge, root, root - edge > 0.5)
     };
     let wanted: Vec<usize> = (0..lats.len())

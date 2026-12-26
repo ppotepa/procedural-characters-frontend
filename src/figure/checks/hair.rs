@@ -398,8 +398,9 @@ fn long_hair_keeps_off_the_face() {
     let mut over = Vec::new();
     for (name, worn) in hairdos() {
         let hair = Built::hair(worn).points(|p| p == "hair");
-        // to the jaw or lower, and no fringe
-        let long = worn.front != Front::Fringe && hair.iter().any(|p| p[1] < -0.4);
+        // to the jaw or lower, and neither a fringe nor the strands that are meant to hang beside the face
+        let long = !matches!(worn.front, Front::Fringe | Front::Tendrils)
+            && hair.iter().any(|p| p[1] < -0.4);
         if long || five.contains(&name.as_str()) {
             asked += 1;
             let share = before_the_face(&hair);
