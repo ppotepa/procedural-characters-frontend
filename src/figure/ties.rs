@@ -126,13 +126,13 @@ fn under(cover: Option<Hairline>, at: At, r: f64) -> At {
 
 /// Where one of a pair goes under a hat that it has no room under where it was: toward its side of the nape, all the
 /// way once it has to come down far.
-fn to_nape(cover: Option<Hairline>, at: At, margin: f64, nape: f64) -> At {
+fn to_nape(cover: Option<Hairline>, at: At, margin: f64) -> At {
     let Some(edge) = cover else {
         return at;
     };
     let d = at.lon.abs();
     let down = (at.lat - (edge(d) - margin)).max(0.0);
-    let lon = mix(d, d.max(nape), step(0.0, 15.0, down));
+    let lon = mix(d, d.max(NAPE), step(0.0, 15.0, down));
     At {
         lon: if at.lon >= 0.0 { lon } else { -lon },
         ..at
@@ -421,16 +421,29 @@ fn body(
     }
 }
 
+/// From under a hat the two of a pair hang behind the shoulders: farther back the lower they are, so that neither turns
+/// out at the nape. `much`: how far that goes, 0 to 1.
+fn behind_shoulders(way: &mut [V3], r: f64, much: f64) {
+    let root = way[0][1];
+    for q in way {
+        let back = q[2].min(-0.4 - r);
+        q[2] = mix(q[2], back, much * step(root, root - 0.35, q[1]));
+    }
+}
+
 /// The way of a tail from where it is tied, in the scene, as long as anything hangs: its points and which way is
-/// outward at each. `r`: half its thickness, in head heights.
-fn tail_way(b: &Build, cut: &Hairdo, at: At, r: f64, over: bool) -> [Vec<V3>; 2] {
+/// outward at each. `r`: half its thickness, in head heights; `behind`: how far it is drawn behind the shoulders.
+fn tail_way(b: &Build, cut: &Hairdo, at: At, r: f64, over: bool, behind: f64) -> [Vec<V3>; 2] {
     let h = b.k.m.h;
     let front = to_front(cut);
-    let (way, n) = if front {
+    let (mut way, n) = if front {
         (front_way(b, cut, at, r), normal(surface(b, cut, at)))
     } else {
         fall_way(b, cut, at, r, over)
     };
+    if behind > 0.0 && !front {
+        behind_shoulders(&mut way, r, behind);
+    }
     let outs = outs_of(&way, n);
     let pts: Vec<V3> = way.iter().map(|p| squared(b, free(b, *p), p[1])).collect();
     let outs: Vec<V3> = outs.iter().map(|u| app(&b.k.f.head, *u)).collect();
@@ -465,7 +478,7 @@ fn laid_on(b: &Build, way: &[V3], gap: f64) -> Vec<V3> {
 }
 
 /// A tail of hair: one full body from where it is tied, which parts into two points at its end, or into its ropes.
-fn tail(scene: &mut Scene, b: &Build, cut: &Hairdo, at: At, over: bool, seed: f64) {
+fn tail(scene: &mut Scene, b: &Build, cut: &Hairdo, at: At, over: bool, behind: f64, seed: f64) {
     let Own {
         long, thick, side, ..
     } = own(cut);
@@ -479,7 +492,7 @@ fn tail(scene: &mut Scene, b: &Build, cut: &Hairdo, at: At, over: bool, seed: f6
         step(45.0, 70.0, at.lat)
     };
     let twist = ropes(cut);
-    let [path, ways] = tail_way(b, cut, at, r, over);
+    let [path, ways] = tail_way(b, cut, at, r, over, behind);
     let count = 16;
     // evening the way out may not cut into a shoulder
     let along = Along::new(&path);
@@ -597,7 +610,7 @@ fn bound_tail(scene: &mut Scene, b: &Build, cut: &Hairdo, at: At) {
     let h = b.k.m.h;
     let long = long * loaded(b);
     let r = 0.074 * thick * mix(0.75, 1.0, step(0.1, 0.7, long)) * loaded(b);
-    let [path, ways] = tail_way(b, cut, at, r, false);
+    let [path, ways] = tail_way(b, cut, at, r, false, 0.0);
     let along = Along::new(&path);
     let hangs = (long * h).min(along.long());
     let bound = 0.75 * hangs;
@@ -1174,14 +1187,8 @@ fn hanging_plait(
     } else {
         fall_way(b, cut, at, r, false).0
     };
-    // from under a hat the two hang behind the shoulders: farther back the lower they are, so that neither turns out
-    // at the nape
     if behind && !front {
-        let root = way[0][1];
-        for q in &mut way {
-            let back = q[2].min(-0.4 - r);
-            q[2] = mix(q[2], back, step(root, root - 0.35, q[1]));
-        }
+        behind_shoulders(&mut way, r, 1.0);
     }
     // no more links than the plaits of one head may cost
     let lies = if front { Lies::Front } else { Lies::Back };
@@ -1494,21 +1501,27 @@ fn tied(scene: &mut Scene, b: &Build, cut: &Hairdo, cover: Option<Hairline>) {
         |p: At, size: f64, lowest: f64| knot_under(cover, p, size * thick.powf(0.75), lowest);
     match cut.tie {
         Tie::None => {}
-        Tie::Tail | Tie::SideTail => tail(scene, b, cut, low(places[0], 0.104), false, 40.0),
+        Tie::Tail | Tie::SideTail => tail(scene, b, cut, low(places[0], 0.104), false, 0.0, 40.0),
         Tie::Tails => {
             let pair = Hairdo {
                 thick: thick * 0.88,
                 ..*cut
             };
             for (i, p) in places.into_iter().enumerate() {
-                let p = to_nape(cover, p, 3.0 + 90.0 * 0.092 * thick, 130.0);
-                tail(scene, b, &pair, low(p, 0.092), false, 40.0 + 8.0 * i as f64);
+                let p = low(to_nape(cover, p, 3.0 + 90.0 * 0.092 * thick), 0.092);
+                // tied high enough it falls clear of the shoulders by itself
+                let behind = if cover.is_some() {
+                    step(0.0, -16.0, p.lat)
+                } else {
+                    0.0
+                };
+                tail(scene, b, &pair, p, false, behind, 40.0 + 8.0 * i as f64);
             }
         }
         // the hair of a half tail or a half knot is all inside a hat
         Tie::HalfTail => {
             if cover.is_none() {
-                tail(scene, b, cut, places[0], true, 40.0);
+                tail(scene, b, cut, places[0], true, 0.0, 40.0);
             }
         }
         Tie::BoundTail => bound_tail(scene, b, cut, low(places[0], 0.074)),
@@ -1519,7 +1532,7 @@ fn tied(scene: &mut Scene, b: &Build, cut: &Hairdo, cover: Option<Hairline>) {
         }
         Tie::Buns => {
             for p in places {
-                let p = to_nape(cover, p, 75.0 * 0.125 * thick.powf(0.75), NAPE);
+                let p = to_nape(cover, p, 75.0 * 0.125 * thick.powf(0.75));
                 if let Some(p) = knot_at(p, 0.125, LOWEST_KNOT) {
                     knot(scene, b, cut, p, 0.125);
                 }
@@ -1536,7 +1549,7 @@ fn tied(scene: &mut Scene, b: &Build, cut: &Hairdo, cover: Option<Hairline>) {
         }
         Tie::Plaits => {
             for p in places {
-                let p = to_nape(cover, p, 3.0 + 90.0 * 0.076 * thick, NAPE);
+                let p = to_nape(cover, p, 3.0 + 90.0 * 0.076 * thick);
                 let behind = cover.is_some();
                 hanging_plait(scene, b, cut, low(p, 0.076), 0.076 * thick, 13.0, behind);
             }
