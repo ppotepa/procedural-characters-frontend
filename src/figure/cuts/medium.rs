@@ -217,6 +217,18 @@ pub(super) const fn row(cut: Cut) -> Option<Hairdo> {
             curl: 1.0,
             ..Hairdo::PLAIN
         },
+        Cut::ShoulderLocks => Hairdo {
+            line: [40.0, 0.0, -30.0],
+            top: 0.86,
+            sides: 0.86,
+            back: 0.86,
+            run: Run::Centre,
+            lift: 0.09,
+            fall: 1.0,
+            lock: 0.08,
+            ropes: 1.0,
+            ..Hairdo::PLAIN
+        },
         _ => return None,
     })
 }

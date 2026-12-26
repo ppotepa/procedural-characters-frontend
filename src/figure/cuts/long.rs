@@ -166,6 +166,73 @@ pub(super) const fn row(cut: Cut) -> Option<Hairdo> {
             lock: 0.09,
             ..Hairdo::PLAIN
         },
+        Cut::LooseRinglets => Hairdo {
+            line: [40.0, 0.0, -30.0],
+            top: 1.5,
+            sides: 1.5,
+            back: 1.5,
+            run: Run::Side,
+            lift: 0.18,
+            fall: 1.0,
+            wave: 0.075,
+            turns: 2.8,
+            curl: 0.15,
+            lock: 0.08,
+            ..Hairdo::PLAIN
+        },
+        Cut::FringeRinglets => Hairdo {
+            line: [38.0, 0.0, -28.0],
+            top: 1.2,
+            sides: 1.2,
+            back: 1.2,
+            run: Run::Centre,
+            fall: 1.0,
+            wave: 0.05,
+            turns: 3.11,
+            curl: 0.6,
+            lock: 0.05,
+            front: Front::Fringe,
+            ..Hairdo::PLAIN
+        },
+        Cut::ShoulderRinglets => Hairdo {
+            line: [38.0, 0.0, -28.0],
+            top: 1.0,
+            sides: 1.0,
+            back: 1.0,
+            run: Run::Centre,
+            lift: 0.18,
+            fall: 1.0,
+            wave: 0.055,
+            turns: 3.6,
+            curl: 0.3,
+            lock: 0.065,
+            hem: Some(-0.85),
+            ..Hairdo::PLAIN
+        },
+        Cut::Locks => Hairdo {
+            line: [40.0, 2.0, -30.0],
+            top: 1.75,
+            sides: 1.75,
+            back: 1.75,
+            run: Run::Centre,
+            lift: 0.07,
+            fall: 1.0,
+            lock: 0.09,
+            ropes: 1.0,
+            ..Hairdo::PLAIN
+        },
+        Cut::SmallBraids => Hairdo {
+            line: [40.0, 2.0, -30.0],
+            top: 1.75,
+            sides: 1.75,
+            back: 1.75,
+            run: Run::Centre,
+            lift: 0.07,
+            fall: 1.0,
+            lock: 0.03,
+            ropes: 1.0,
+            ..Hairdo::PLAIN
+        },
         _ => return None,
     })
 }

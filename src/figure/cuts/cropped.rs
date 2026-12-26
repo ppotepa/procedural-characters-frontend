@@ -215,6 +215,71 @@ pub(super) const fn row(cut: Cut) -> Option<Hairdo> {
             stand: 1.0,
             ..Hairdo::PLAIN
         },
+        Cut::RecedingCrop => Hairdo {
+            line: [52.0, 10.0, -26.0],
+            temples: 13.0,
+            gone: 4.5,
+            top: 0.08,
+            sides: 0.08,
+            back: 0.08,
+            run: Run::Forward,
+            lift: 0.02,
+            messy: 0.08,
+            lock: 0.034,
+            ..Hairdo::PLAIN
+        },
+        Cut::ThinOnTop => Hairdo {
+            line: [50.0, 10.0, -28.0],
+            gone: 3.0,
+            skin: 0.85,
+            top: 0.1,
+            sides: 0.55,
+            back: 0.75,
+            lift: 0.14,
+            messy: 0.3,
+            lock: 0.02,
+            ..Hairdo::PLAIN
+        },
+        Cut::RecedingSwept => Hairdo {
+            line: [44.0, 10.0, -26.0],
+            temples: 12.0,
+            gone: 3.5,
+            top: 0.55,
+            sides: 0.55,
+            back: 0.85,
+            run: Run::Back,
+            lift: 0.1,
+            fall: 0.3,
+            messy: 0.08,
+            lock: 0.06,
+            ..Hairdo::PLAIN
+        },
+        Cut::ForelockAndStubble => Hairdo {
+            line: [44.0, 10.0, -28.0],
+            temples: 6.0,
+            skin: 0.25,
+            shave: Shave::Strip,
+            stubble: 0.25,
+            top: 0.01,
+            stand: 1.0,
+            lock: 0.08,
+            front: Front::Lock,
+            brow: 0.18,
+            ..Hairdo::PLAIN
+        },
+        Cut::ShavenShadow => Hairdo {
+            line: [36.0, 2.0, -20.0],
+            temples: 13.0,
+            peak: 10.0,
+            skin: 0.14,
+            ..Hairdo::PLAIN
+        },
+        Cut::ShavenReceded => Hairdo {
+            line: [47.0, 14.0, -20.0],
+            gone: 5.0,
+            skin: 0.35,
+            ..Hairdo::PLAIN
+        },
         _ => return None,
     })
 }
