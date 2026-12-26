@@ -61,6 +61,8 @@ words!(
         SidePlait "sidePlait",
         /// A plait round the head.
         Crown "crown",
+        /// Two thin plaits that hang from the temples before the ears; the rest of the hair is worn loose.
+        TemplePlaits "templePlaits",
     }
 );
 words!(
@@ -104,7 +106,8 @@ pub struct Hairdo {
     pub peak: f64,
     /// How far the hair is gone at the least, as a head goes bald: 0 to 7 (see `Person::balding`).
     pub gone: f64,
-    /// How much of the skin shows through the roots, 0 to 1: 0.08 a full head, 0.3 cropped close, 0.7 shaven.
+    /// How much of the skin shows through the roots, 0 to 1: 0.08 a full head, 0.3 cropped close, 0.7 shaven. Hair
+    /// that has a length and is thin (over 0.1) lets the skin show between its strands.
     pub skin: f64,
     pub shave: Shave,
     /// The line what is shaven goes to, in degrees up the head; for a strip, half its width in degrees.
@@ -156,6 +159,9 @@ pub struct Hairdo {
     /// How far grey comes in strands of its own among hair that keeps its colour, instead of evenly over the whole
     /// head: 0 to 1. How grey the head is, the person says (`Person::grey`).
     pub salt: f64,
+    /// How far the strands are twisted into ropes, each as wide as a lock: 0 loose hair, 1 locks or small plaits all
+    /// their length; on the skull, rows of them with the skin between.
+    pub ropes: f64,
 }
 
 impl Hairdo {
@@ -216,6 +222,7 @@ impl Hairdo {
         sheen: 1.0,
         tips: 0.0,
         salt: 0.0,
+        ropes: 0.0,
     };
 
     /// Whether any of it is longer than its roots.
@@ -280,6 +287,7 @@ impl Hairdo {
             sheen: m(self.sheen, other.sheen),
             tips: m(self.tips, other.tips),
             salt: m(self.salt, other.salt),
+            ropes: m(self.ropes, other.ropes),
             ..*self
         }
     }
@@ -308,6 +316,10 @@ words!(
         Pencil "pencil",
         /// Down both sides of the mouth to the jaw.
         Horseshoe "horseshoe",
+        /// Thick and straight over the whole upper lip, cut level along the lip and slanting down to the corners.
+        Chevron "chevron",
+        /// Long thin ends drawn straight out to the sides into points, as wax holds them.
+        Points "points",
     }
 );
 words!(
@@ -345,6 +357,9 @@ pub struct Whiskers {
     pub outline: Outline,
     /// How much greyer the beard is than the hair of the head, as a share added to the head's; under 0 it greys later.
     pub grey: f64,
+    /// How far sideburns widen toward their lower end, 0 to 1: at 0 a strip of one width, at 1 about three times as
+    /// wide at the jaw as before the ear.
+    pub flare: f64,
     /// How dark the shade of stubble is where the face is not shaven clean, 0 to 1.
     pub shade: f64,
     /// How many plaits its end is in.
@@ -377,6 +392,7 @@ impl Whiskers {
         join: 1.0,
         outline: Outline::Round,
         grey: 0.0,
+        flare: 0.0,
         shade: 0.0,
         plaits: 0,
     };
@@ -414,6 +430,7 @@ impl Whiskers {
             high: m(self.high, other.high),
             join: m(self.join, other.join),
             grey: m(self.grey, other.grey),
+            flare: m(self.flare, other.flare),
             shade: m(self.shade, other.shade),
             ..*self
         }

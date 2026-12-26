@@ -44,21 +44,29 @@ fn line_height(long: f64) -> f64 {
 /// The hair of a cut that sheets and clumps are laid for: thinner the further it stands on end, and none where the
 /// mass on the head is all of it: from half way up, on a tuft, on a short strip and on a short head of curls.
 fn leaving(cut: &Hairdo) -> Option<Hairdo> {
+    /// The length of hair that a plait round the head takes up.
+    const WOUND: f64 = 0.5;
     // curls that are short stay on the head: what would leave it would stand off as flaps
     let curled = step(0.15, 0.5, cut.curl) * (1.0 - step(0.55, 1.1, cut.long()));
     let lies = (1.0 - 2.0 * clamp(cut.stand, 0.0, 0.5)) * (1.0 - curled);
-    // what is tied runs to its tie on the mass; only a half tail or a half knot leaves hair to hang
-    let gathered = !matches!(cut.tie, Tie::None | Tie::HalfTail | Tie::HalfBun);
+    // what is tied runs to its tie on the mass; a half tail, a half knot and plaits at the temples leave hair to
+    // hang, and a plait round the head leaves what it does not take up
+    let wound = if cut.tie == Tie::Crown { WOUND } else { 0.0 };
+    let gathered = !matches!(
+        cut.tie,
+        Tie::None | Tie::TemplePlaits | Tie::HalfTail | Tie::HalfBun | Tie::Crown
+    );
     let none = gathered
+        || (cut.tie == Tie::Crown && cut.long() <= wound)
         || match cut.shave {
             Shave::Tuft => true,
             Shave::Strip => cut.long() < 0.5,
             _ => false,
         };
     (lies > 0.0 && !none).then_some(Hairdo {
-        top: cut.top * lies,
-        sides: cut.sides * lies,
-        back: cut.back * lies,
+        top: (cut.top - wound).max(0.0) * lies,
+        sides: (cut.sides - wound).max(0.0) * lies,
+        back: (cut.back - wound).max(0.0) * lies,
         lift: cut.lift * lies,
         ..*cut
     })
@@ -542,12 +550,20 @@ pub(super) fn sheets(scene: &mut Scene, b: &Build, cut: &Hairdo, hat: &Covered) 
     } else {
         0.07 + 0.08 * cut.messy.min(1.0)
     };
+    // hair in layers that turns outward does so lock by lock: one rim turned out all round stands off as a brim
+    let around = cut.sides.max(cut.back);
+    let brim = cut.ends == Ends::Out && cut.top < 0.6 * around;
+    // nor is what is left round a bald top cut to a line: it would hang as a slab with square corners
+    let brim = brim || cut.gone >= 4.5;
+    let lined = lined && !brim;
+    let jag = if brim { 0.11 } else { jag };
     let worn = Hairdo {
+        ends: if brim { Ends::Points } else { cut.ends },
+        hem: if brim { None } else { cut.hem },
         fall: if lined { cut.fall.max(0.3) } else { cut.fall },
         ..*cut
     };
     let cut = &worn;
-    let around = cut.sides.max(cut.back);
     // hair lies in layers: what is rooted low on the head hangs lowest
     let mut rings = vec![(62.0, 0.0)];
     if cut.long() > 0.55 || around > cut.top + 0.08 {
@@ -562,7 +578,7 @@ pub(super) fn sheets(scene: &mut Scene, b: &Build, cut: &Hairdo, hat: &Covered) 
     }
     // round a bald top the hair is a wreath: one curtain from temple to temple
     if cut.gone >= 4.5 {
-        rings = vec![(20.0, 55.0)];
+        rings = vec![(20.0, 92.0)];
     }
     // under a half tail or a half knot only what is rooted below it hangs
     if matches!(cut.tie, Tie::HalfTail | Tie::HalfBun) {
@@ -572,7 +588,8 @@ pub(super) fn sheets(scene: &mut Scene, b: &Build, cut: &Hairdo, hat: &Covered) 
     // short round the head and turned under, or combed across a bare crown: the mass alone is the cut, and sheets
     // on it would only open slits
     let combed = cut.gone >= 2.0 && cut.gone < 4.5 && cut.run != Run::Down;
-    if around <= 0.45 && (cut.ends == Ends::Under || combed) {
+    // nor may a sheet hang over a fade: what is left above it is the mass's
+    if around <= 0.45 && (cut.ends == Ends::Under || combed || cut.fade > 0.0) {
         rings.clear();
     }
     let coiled = ringlets(cut) && !covered;
@@ -619,8 +636,9 @@ fn rooted_at(cut: &Hairdo, hat: &Covered, d: f64, top: f64) -> Option<f64> {
 
 /// A way on the head moved into the scene: behind the cheeks if it hangs long, held by a bandage, laid on the body.
 fn onto_body(b: &Build, cut: &Hairdo, pts: &[V3], outs: &[V3], gap: f64) -> [Vec<V3>; 2] {
-    // only what hangs from beside the face falls before the shoulders
-    let part = 62.0;
+    // all of it goes behind the shoulders: the few ways that fell before them left the rest and hung like strings
+    // but what is left round a bald top falls straight where it grows, or it would gather into one tail
+    let part = if cut.gone >= 4.5 { 0.0 } else { 1.0 };
     let person = b.who.person;
     let bound = person.bandage && !hats::colored(person.hat);
     // long hair hangs behind the cheeks, not beside them
@@ -676,6 +694,9 @@ fn lay(
         }
         if top && cut.gone > 0.0 && cut.run != Run::Down {
             long *= 1.0 + 0.7 * step(0.0, 3.0, cut.gone);
+        }
+        if cut.gone >= 4.5 {
+            long *= mix(0.75, 1.0, step(95.0, 150.0, d));
         }
         // a very short top beside long hair is left to the mass: its sheet would end in a crack
         let least = if top && cut.long() > 2.5 * cut.top {
@@ -733,6 +754,13 @@ fn lay(
             turn_end(skull, cut.ends, zone, &mut pts, &outs);
         }
         ruffle(cut.messy, &draw, &mut pts, &outs);
+        // a curtain round a bald top lies in to the neck, and is shorter toward the ears
+        if cut.gone >= 4.5 {
+            for p in &mut pts {
+                let near = 1.0 - 0.14 * step(-0.1, -0.7, p[1]);
+                *p = [p[0] * near, p[1], -0.06 + (p[2] + 0.06) * near];
+            }
+        }
         // all layers wave in one phase, or they would cross
         wave_way(cut, 1.4 * noise(x + 51.0, z), &mut pts, &outs);
         let pts: Vec<V3> = pts.iter().map(|p| mirrored(*p, cut.side)).collect();
@@ -758,7 +786,11 @@ fn lay(
         let short = step(0.3, 0.7, noise(x * 1.9 + ring.layer * 5.0, z * 1.9));
         let end = even(&way, &outs, 2, 1.0).0[1];
         let broken = if over_another {
-            0.05 + 0.2 * step(0.32, 0.68, noise(x * 2.4 + 11.0, z * 2.4))
+            // every lock of three ways ends at a height of its own, or the layers read as tiles
+            let own = hash((j / 3) as f64 * 1.37 + ring.layer * 7.1);
+            0.03 + 0.25 * own + 0.07 * step(0.32, 0.68, noise(x * 2.4 + 11.0, z * 2.4))
+        } else if cut.gone >= 4.5 {
+            0.04 + 0.2 * hash((j / 3) as f64 * 1.37)
         } else {
             ring.jag * short
         };

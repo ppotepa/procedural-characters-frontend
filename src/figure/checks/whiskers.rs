@@ -238,6 +238,7 @@ pub(super) fn ends_of_beard(row: Whiskers) -> Vec<(String, Whiskers)> {
         shade: Whiskers::SHARE;
         plaits: [0, 2];
         grey: Whiskers::GREY;
+        flare: Whiskers::SHARE;
     );
     all
 }
@@ -260,6 +261,7 @@ fn any_whiskers(d: &mut Draw) -> Whiskers {
         shade: d.of_range(Whiskers::SHARE),
         plaits: d.one(&[0, 1, 2]),
         grey: d.of_range(Whiskers::GREY),
+        flare: d.of_range(Whiskers::SHARE),
     }
 }
 

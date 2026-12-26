@@ -298,6 +298,7 @@ fn measures_of_hair_and_beard_come_back_from_text() {
         sheen: 1.6,
         tips: 0.2,
         salt: 0.7,
+        ropes: 0.5,
         ..Cut::Bob.hairdo()
     };
     settings.person.whiskers = Whiskers {
@@ -307,6 +308,7 @@ fn measures_of_hair_and_beard_come_back_from_text() {
         chin: 0.3,
         join: 0.25,
         grey: 0.4,
+        flare: 0.3,
         plaits: 2,
         ..Whiskers::NONE
     };

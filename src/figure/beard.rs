@@ -1,6 +1,6 @@
 //! Beards and moustaches. A beard is one field over the jaw: each of the seven zones has a soft mask over longitude
 //! and height, how long the hair is at a place is the longest of what the zones give it, and the mass on the jaw ends
-//! in a taper where that goes to nothing. What is longer than the mass hangs from the chin as one closed apron whose
+//! in a taper where that goes to nothing. What is longer than the mass hangs from the chin as one closed body whose
 //! lower edge follows the outline, and may end in plaits. The shade of stubble on the skin reads the same field.
 use super::build::Build;
 use super::clump::{clump, Shape, BUNDLE, PLAIN};
@@ -10,8 +10,8 @@ use super::lying::Fall;
 use super::math::{
     add, app, bump, clamp, cross, dot, len, mix, mixv, mul, noise, step, sub, unit, RAD, V3,
 };
-use super::scene::{Scene, Sheet};
-use super::skull::outside;
+use super::scene::{Scene, Sheet, Vertex};
+use super::skull::{outside, Skull};
 
 /// What the face shows of a beard: the darker skin under what is grown, and the shade of stubble.
 #[derive(Clone, Copy, Debug)]
@@ -110,8 +110,40 @@ fn masks(w: &Whiskers, d: f64, y: f64) -> [f64; 6] {
     let burns = step(half + 6.0, half - 4.0, (d - 77.0).abs())
         * step(low - 0.045, low + 0.035, y)
         * step(0.095, 0.045, y);
+    let burns = if flares(w) {
+        burns.max(flared(w, low, d, y) * step(0.0, 0.15, w.flare))
+    } else {
+        burns
+    };
     let neck = step(e + 0.04, e - 0.01, y) * step(84.0, 56.0, d);
     [patch, chin, band.max(riser), cheeks, burns, neck]
+}
+
+/// Whether the sideburns widen: only those that have a length.
+fn flares(w: &Whiskers) -> bool {
+    w.flare > 0.0 && w.burns > 0.0
+}
+
+/// How far forward a sideburn that flares reaches at its lower end, in degrees round from the front.
+fn fore(w: &Whiskers) -> f64 {
+    66.0 - 40.0 * w.flare
+}
+
+/// A sideburn that widens on its way down: its front runs forward over the cheek toward the corner of the mouth, and
+/// its lower edge is round. `low`: the height of its lower end.
+fn flared(w: &Whiskers, low: f64, d: f64, y: f64) -> f64 {
+    let down = clamp((0.03 - y) / (0.03 - low), 0.0, 1.0);
+    let front = mix(66.0, fore(w), down.powf(1.5));
+    let back = 88.0;
+    // the lower edge: lowest in the middle of its width, rising to both sides
+    let aside = ((d - 0.5 * (fore(w) + back)) / (0.5 * (back - fore(w))))
+        .abs()
+        .min(1.2);
+    let under = low - 0.01 + 0.08 * w.flare * aside.powi(4);
+    step(front - 5.0, front + 4.0, d)
+        * step(back + 6.0, back - 3.0, d)
+        * step(under - 0.04, under + 0.03, y)
+        * step(0.095, 0.045, y)
 }
 
 /// What the zones give a place of the jaw.
@@ -242,11 +274,19 @@ fn upper(w: &Whiskers, d: f64) -> f64 {
         -0.05,
         step(62.0, 74.0, d) * clamp(w.jaw / 0.025, 0.0, 1.0),
     );
-    mix(
+    let top = mix(
         cheek.max(strap),
         0.07,
         step(56.0, 68.0, d) * clamp(w.burns / 0.015, 0.0, 1.0),
-    )
+    );
+    if !flares(w) || d >= 66.0 {
+        return top;
+    }
+    // before the sideburn the column begins where the front of the flare passes it
+    let low = mix(-0.04, -0.3, clamp(w.burns / 0.13, 0.0, 1.0));
+    let down = clamp((66.0 - (d + 4.0)) / (66.0 - fore(w)), 0.0, 1.0).powf(1.0 / 1.5);
+    let flare = mix(0.03, low, down);
+    mix(top, top.max(flare), step(0.0, 0.15, w.flare))
 }
 
 /// The beard on cheeks, jaw and chin as one mass: the skin moved out by how long the hair is there.
@@ -483,7 +523,7 @@ fn hanging(scene: &mut Scene, b: &Build, w: &Whiskers) -> f64 {
         let mut n = unit(mixv(n, radial, merged));
         // the sides and the back take the light as the hair on the jaw beside them does, not as the inside of a cup
         let turned = step(0.6, -0.2, around.cos());
-        let beside = app(&head, unit([x * 0.25, 0.25, 0.9]));
+        let beside = app(&head, unit([x, 0.25, 0.15]));
         n = unit(mixv(n, beside, 0.85 * turned));
         v.slope = n.map(|x| x as f32);
         // the strands run on from those of the mass: counted by the way round the face, shaded by the height
@@ -536,6 +576,10 @@ fn moustache(scene: &mut Scene, b: &Build, w: &Whiskers) {
     let (h, head, skull) = (b.k.m.h, b.k.f.head, &b.skull);
     let (lip, wide, droop) = (w.lip, w.wide, w.droop);
     let thick = lip.sqrt();
+    if w.moustache == Moustache::Chevron {
+        chevron(scene, b, w);
+        return;
+    }
     // half its width at the widest, how flat it is and how blunt its end
     let (half, flat, blunt) = match w.moustache {
         Moustache::Plain => (0.028, 0.75, 0.0),
@@ -544,6 +588,30 @@ fn moustache(scene: &mut Scene, b: &Build, w: &Whiskers) {
         Moustache::Handlebar => (0.031, 0.9, 0.0),
         Moustache::Pencil => (0.014, 0.8, 0.2),
         Moustache::Horseshoe => (0.031, 0.7, 0.45),
+        Moustache::Chevron | Moustache::Points => (0.04, 0.8, 0.0),
+    };
+    // ends that hang far are two locks on the sides of the chin, not threads
+    let hangs = matches!(w.moustache, Moustache::Drooping | Moustache::Horseshoe);
+    let long_ends = if hangs { step(0.2, 0.36, droop) } else { 0.0 };
+    let blunt = blunt * (1.0 - long_ends);
+    let half = half * mix(1.0, 1.6, long_ends);
+    // over a beard the heavy one lies on it as one mass with it
+    let heavy = if w.moustache == Moustache::Walrus {
+        step(0.02, 0.1, w.chin.max(w.cheeks).max(w.jaw))
+    } else {
+        0.0
+    };
+    let flat = mix(flat, 0.5, heavy);
+    // the points are thick only so far, so that their middle stays over the lips
+    let flat = if w.moustache == Moustache::Points {
+        0.55
+    } else {
+        flat
+    };
+    let thick = if w.moustache == Moustache::Points {
+        thick.min(1.05)
+    } else {
+        thick
     };
     const POINTS: usize = 8;
     for s in [-1.0, 1.0] {
@@ -565,6 +633,8 @@ fn moustache(scene: &mut Scene, b: &Build, w: &Whiskers) {
                     [x, -0.272 - dip + up * step(0.5, 1.0, t)]
                 }
                 Moustache::Pencil => [out(t), -0.284 - (droop + 0.02) * t * t],
+                // one straight line from under the nose to the point
+                Moustache::Points | Moustache::Chevron => [out(t), -0.262 - 0.4 * droop * t],
                 Moustache::Horseshoe => {
                     // along the lip to the corner of the mouth, then straight down
                     let bottom = -0.37 - 0.33 * clamp(droop, 0.0, 0.4);
@@ -582,19 +652,23 @@ fn moustache(scene: &mut Scene, b: &Build, w: &Whiskers) {
         for k in 0..POINTS {
             let t = k as f64 / (POINTS - 1) as f64;
             let [x, y] = course(t);
-            // the place on the skin that far from the middle, measured along the skin round the cheek
-            // below the lips the chin draws in, and what hangs there keeps the width it had at the mouth
-            let lat = (2.0 * y.max(-0.33)).asin() / RAD;
-            let (mut lon, mut gone, mut last) = (0.0, 0.0, skull.on(0.0, lat));
-            while lon < 110.0 {
-                let next = skull.on(lon + 1.0, lat);
-                let step = (next[0] - last[0]).hypot(next[2] - last[2]);
-                if gone + step >= x {
-                    lon += (x - gone) / step.max(1e-9);
-                    break;
-                }
-                (lon, gone, last) = (lon + 1.0, gone + step, next);
-            }
+            // the heavy one does not hang down over a beard
+            let y = mix(y, y.max(-0.37), heavy);
+            // below the lips the chin draws in; ends that hang far go in with it and keep to its sides, and none of them
+            // under it
+            let y = mix(y, y.max(-0.47), long_ends);
+            let lat = (2.0 * y.max(mix(-0.33, -0.47, long_ends))).asin() / RAD;
+            // the points run straight out to the side as seen from before; the others follow the cheek
+            let straight = w.moustache == Moustache::Points;
+            let lon = if straight {
+                beside(skull, x, lat)
+            } else if long_ends > 0.0 {
+                let mouth = round(skull, x, (2.0 * y.max(-0.33)).asin() / RAD);
+                let sides = mouth.min(mix(65.0, 34.0, step(-0.34, -0.46, y)));
+                mix(round(skull, x, lat), sides, long_ends)
+            } else {
+                round(skull, x, lat)
+            };
             let r = skull.on(lon * s, lat);
             let u = unit([r[0], 0.0, r[2]]);
             // it lies on the lip, or on the beard that is there
@@ -604,24 +678,155 @@ fn moustache(scene: &mut Scene, b: &Build, w: &Whiskers) {
             } else {
                 0.0
             };
+            let lies = if straight {
+                0.85
+            } else {
+                mix(1.0, 0.45, long_ends * t)
+            };
             let mut gap =
-                0.004 + (0.003 + 0.5 * half * thick * flat) * (1.0 - 0.7 * t * t) + on_beard;
+                0.004 + lies * (0.003 + 0.5 * half * thick * flat) * (1.0 - 0.7 * t * t) + on_beard;
             if w.moustache == Moustache::Handlebar {
                 gap += 0.02 * step(0.55, 1.0, t);
             }
-            let q = [r[0] + u[0] * gap, y, r[2] + u[2] * gap];
+            let mut q = [r[0] + u[0] * gap, y, r[2] + u[2] * gap];
+            if straight {
+                // where the face turns away under them they go on, and leave it
+                let line = skull.on(0.0, lat)[2] + gap - 0.7 * x * t.sqrt();
+                q = [s * x.max(r[0].abs()), y, q[2].max(line)];
+            }
             pts.push(place(b, q));
-            outs.push(app(&head, u));
+            outs.push(app(&head, if straight { [0.0, 0.0, 1.0] } else { u }));
         }
         let shape = Shape {
             wide: half * thick * h,
             head: h,
             thick: flat,
             blunt,
-            merged: 0.45,
+            merged: mix(0.45, 0.8, heavy),
             id: 300.0 + s,
             kind: PLAIN,
         };
+        let start = scene.vertices.len();
         clump(scene, "beard", b.mats.beard, &pts, &outs, shape);
+        // the points thin evenly from the middle on; so do the ends of a plain one that reaches far
+        let thins = match w.moustache {
+            Moustache::Points => 1.0,
+            Moustache::Plain => step(0.24, 0.34, wide),
+            _ => 0.0,
+        };
+        if thins > 0.0 {
+            taper(&mut scene.vertices[start..], &pts, thins);
+        }
+    }
+}
+
+/// Draws a clump in toward its way, so that its width falls evenly from the root to a point.
+fn taper(vertices: &mut [Vertex], pts: &[V3], much: f64) {
+    let n = pts.len();
+    for v in vertices {
+        let t = clamp(f64::from(v.on[1]) - PLAIN, 0.0, 1.0);
+        let x = t * (n - 1) as f64;
+        let i = (x.floor() as usize).min(n - 2);
+        let way = mixv(pts[i], pts[i + 1], x - i as f64);
+        let even = if t > 0.999 {
+            1.0 / 2.4
+        } else {
+            (1.0 - t) / (1.0 - t.powf(2.4))
+        };
+        let at = mixv(way, v.at.map(f64::from), mix(1.0, even, much));
+        v.at = at.map(|x| x as f32);
+    }
+}
+
+/// How far round the face the skin lies that is so far from the middle, measured along the skin.
+fn round(skull: &Skull, far: f64, lat: f64) -> f64 {
+    let (mut lon, mut gone, mut last) = (0.0, 0.0, skull.on(0.0, lat));
+    while lon < 110.0 {
+        let next = skull.on(lon + 1.0, lat);
+        let step = (next[0] - last[0]).hypot(next[2] - last[2]);
+        if gone + step >= far {
+            return lon + (far - gone) / step.max(1e-9);
+        }
+        (lon, gone, last) = (lon + 1.0, gone + step, next);
+    }
+    lon
+}
+
+/// How far round the face the skin lies that is so far to the side, as seen from before; no further than the cheek.
+fn beside(skull: &Skull, far: f64, lat: f64) -> f64 {
+    let mut lon = 0.0;
+    while lon < 65.0 && skull.on(lon + 1.0, lat)[0] < far {
+        lon += 1.0;
+    }
+    let (here, next) = (skull.on(lon, lat)[0], skull.on(lon + 1.0, lat)[0]);
+    lon + clamp((far - here) / (next - here).max(1e-9), 0.0, 1.0)
+}
+
+/// A full, heavy moustache in one piece: it fills the upper lip from under the nose, is cut level over the mouth, and
+/// past the corners its ends slant down and stop.
+fn chevron(scene: &mut Scene, b: &Build, w: &Whiskers) {
+    const COLS: usize = 16;
+    const AROUND: usize = 8;
+    let (head, skull) = (b.k.f.head, &b.skull);
+    let thick = w.lip.sqrt();
+    let grow = step(0.0, 0.2, w.lip);
+    // its height in the middle, and how far it stands out
+    let tall = (0.05 + 0.03 * thick) * mix(0.5, 1.0, grow);
+    let deep = (0.022 + 0.034 * thick) * grow;
+    let cols: Vec<f64> = (0..=COLS)
+        .map(|c| c as f64 / COLS as f64 * 2.0 - 1.0)
+        .collect();
+    let sheet = Sheet {
+        rows_at: Some((0..=AROUND).map(|r| r as f64).collect()),
+        cols_at: Some(cols.clone()),
+        ..Sheet::new(0.0, 0.0)
+    };
+    let mut on = Vec::with_capacity((AROUND + 1) * (COLS + 1));
+    let start = scene.surf("beard", b.mats.beard, &sheet, |_, _, r, c| {
+        let x = cols[c];
+        let (s, k) = (x.signum(), x.abs());
+        let far = k * w.wide;
+        // the lower edge is level over the mouth and falls toward the end; the upper one slants down to meet it
+        let fall = 0.45 * (w.droop + 0.05) * step(0.45, 1.0, k);
+        let low = -0.297 - fall;
+        let high = tall * (1.0 - 0.38 * step(0.15, 1.0, k));
+        let around = r as f64 / AROUND as f64 * std::f64::consts::TAU;
+        let (sin, cos) = around.sin_cos();
+        let y = low + high * (0.5 + 0.5 * sin.signum() * sin.abs().powf(0.6));
+        let lat = (2.0 * y.max(-0.33)).asin() / RAD;
+        let lon = round(skull, far, lat);
+        let p = skull.on(lon * s, lat);
+        let u = unit([p[0], 0.0, p[2]]);
+        let at = field(w, lon, y);
+        let on_beard = if at.cover > 0.1 {
+            (0.008 + 0.22 * at.long.min(MASS)) * at.cover
+        } else {
+            0.0
+        };
+        // full below, going into the skin under the nose; the ends are thinner
+        let full = (1.0 - 0.55 * k.powi(3)) * (1.0 - 0.35 * sin.max(0.0));
+        let out = if cos > 0.0 {
+            deep * cos.powf(0.6) * full
+        } else {
+            0.3 * deep * cos
+        };
+        // all of it stands clear of the lip and the foot of the nose
+        let gap = 0.022 * grow + on_beard + out;
+        on.push([
+            s * far * STRANDS / BUNDLE + 320.0,
+            PLAIN + clamp((-0.262 - y) / 0.12 + 0.3, 0.0, 1.0),
+        ]);
+        place(b, [p[0] + u[0] * gap, y, p[2] + u[2] * gap])
+    });
+    for (i, (v, on)) in scene.vertices[start..].iter_mut().zip(on).enumerate() {
+        let (r, c) = (i / (COLS + 1), i % (COLS + 1));
+        let (sin, cos) = (r as f64 / AROUND as f64 * std::f64::consts::TAU).sin_cos();
+        let out = app(&head, unit([cols[c] * 0.6, sin, cos.max(-0.2) + 0.2]));
+        let mut n = v.slope.map(f64::from);
+        if dot(n, out) < 0.0 {
+            n = mul(n, -1.0);
+        }
+        v.slope = unit(mixv(n, out, 0.5)).map(|x| x as f32);
+        v.on = on.map(|x| x as f32);
     }
 }

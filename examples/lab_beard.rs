@@ -146,6 +146,21 @@ fn rows(set: &str) -> Vec<Whiskers> {
                 })
             })
             .collect(),
+        "forms" => [
+            (Moustache::Chevron, 1.3, 0.19, 0.04),
+            (Moustache::Chevron, 1.8, 0.3, 0.3),
+            (Moustache::Chevron, 0.4, 0.1, -0.08),
+            (Moustache::Points, 0.8, 0.36, -0.03),
+            (Moustache::Points, 1.8, 0.4, 0.3),
+        ]
+        .map(|(moustache, lip, wide, droop)| Whiskers {
+            moustache,
+            lip,
+            wide,
+            droop,
+            ..none
+        })
+        .into(),
         _ => {
             let mut v: Vec<Whiskers> = [0.15, 0.3, 0.6, 1.0]
                 .into_iter()
@@ -186,8 +201,12 @@ fn main() -> Result<(), Box<dyn Error>> {
         .into_iter()
         .find(|p| p.name == "prerender")
         .ok_or("no such profile")?;
-    let style = profile.style(1.0);
-    let people: Vec<Person> = rows(set)
+    let mut style = profile.style(1.0);
+    // to tell a shadow of the picture from a turn of the surface: `SET noshadow`
+    if args.get(2).is_some_and(|a| a == "noshadow") {
+        (style.cast, style.corners) = (0.0, 0.0);
+    }
+    let people: Vec<Person> = rows(if set == "hash" { "one" } else { set })
         .into_iter()
         .map(|w| {
             let mut p = Person::someone(3);
@@ -198,6 +217,40 @@ fn main() -> Result<(), Box<dyn Error>> {
             p
         })
         .collect();
+    // `OUT hash`: one line a named beard, a sum over all that is built, to compare before and after a change
+    if set == "hash" {
+        for beard in Beard::ALL {
+            let mut p = Person::someone(3);
+            p.whiskers = beard.whiskers();
+            let calm = Feelings::default();
+            let actor = Actor::new(&style, &p, &calm, Action::Idle);
+            let mut scene = Scene::new(1.0);
+            build_figure(
+                &mut scene,
+                &actor,
+                1.0,
+                &Seen {
+                    yaw: 0.0,
+                    pitch: 0.0,
+                },
+            );
+            let mut sum = 0xcbf2_9ce4_8422_2325_u64;
+            let mut add = |x: u64| sum = (sum ^ x).wrapping_mul(0x0100_0000_01b3);
+            for v in &scene.vertices {
+                for x in v.place() {
+                    add(x.to_bits());
+                }
+                for x in v.slope.iter().chain(&v.on) {
+                    add(u64::from(x.to_bits()));
+                }
+            }
+            for t in &scene.triangles {
+                t.of.iter().for_each(|&i| add(u64::from(i)));
+            }
+            println!("{beard:?} {sum:016x}");
+        }
+        return Ok(());
+    }
     // triangles of each beard of the sheet
     let counts: Vec<usize> = people
         .iter()

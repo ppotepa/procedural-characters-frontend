@@ -154,6 +154,7 @@ fn any_hairdo(d: &mut Draw) -> Hairdo {
         sheen: d.of_range(Hairdo::SHEEN),
         tips: d.of_range(Hairdo::TIPS),
         salt: d.of_range(share),
+        ropes: d.of_range(share),
     }
 }
 
@@ -327,6 +328,7 @@ fn ends_of_hair(row: Hairdo) -> Vec<(String, Hairdo)> {
         "sheen" sheen: Hairdo::SHEEN;
         "tips" tips: Hairdo::TIPS;
         "salt" salt: Hairdo::SHARE;
+        "ropes" ropes: Hairdo::SHARE;
     );
     all
 }

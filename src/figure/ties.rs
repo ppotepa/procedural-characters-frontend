@@ -9,6 +9,7 @@ use super::hairdo::{Hairdo, Tie};
 use super::lying::Fall;
 use super::math::{add, app, clamp, cross, dot, len, mix, mixv, mul, step, sub, unit, RAD, V3};
 use super::person::Carry;
+use super::scalp::{inside, low};
 use super::scene::{Scene, Sheet};
 use super::skull::outside;
 use std::f64::consts::{PI, TAU};
@@ -81,6 +82,8 @@ fn places(cut: &Hairdo) -> Vec<At> {
         Tie::SideTail => one(side * mix(128.0, 100.0, up), at),
         Tie::SidePlait => one(side * 128.0, -18.0 + 0.2 * (at.min(SIDE_UNDER) + 25.0)),
         Tie::Plaits => two(132.0, clamp(at, -20.0, 35.0)),
+        // at the temples, above and before the ears
+        Tie::TemplePlaits => two(66.0, clamp(at, 0.0, 30.0)),
         Tie::None | Tie::Crown => Vec::new(),
     }
 }
@@ -112,7 +115,9 @@ pub(super) fn high(cut: &Hairdo) -> bool {
 
 /// Where hair that is combed back is gathered: the place on an even skull that it is tied at.
 pub(super) fn gathered(cut: &Hairdo) -> V3 {
-    let Some(at) = places(cut).first().copied() else {
+    // thin plaits at the temples leave the hair loose: nothing is combed to them
+    let place = places(cut).first().copied();
+    let Some(at) = place.filter(|_| cut.tie != Tie::TemplePlaits) else {
         return [0.0, 0.0, -0.47];
     };
     let (s, c) = (at.lat * RAD).sin_cos();
@@ -493,8 +498,8 @@ struct Link {
     id: f64,
 }
 
-fn link(scene: &mut Scene, mat: usize, link: &Link) {
-    let sheet = Sheet::new(5.0, 6.0);
+fn link(scene: &mut Scene, mat: usize, link: &Link, [rows, cols]: [f64; 2]) {
+    let sheet = Sheet::new(rows, cols);
     let [l, w, d] = link.size;
     let start = scene.surf("hair plait", mat, &sheet, |v, a, _, _| {
         let (s, c) = (v * PI).sin_cos();
@@ -533,6 +538,8 @@ enum Lies {
     Back,
     /// To the front: it squares to the chest and keeps to its way over the shoulder.
     Front,
+    /// As `Front`, and on top of the loose hair that is laid already.
+    Over,
 }
 
 /// The same, met with the body as told and cut to hang `hangs` head heights, if not the whole path. A link begins every `spacing` head heights from the root, or further apart
@@ -571,17 +578,22 @@ fn braid(
             gap: r * h * 0.85 + 0.006,
             part: 0.0,
         };
-        let laid = if lies == Lies::Front {
+        let laid = if matches!(lies, Lies::Front | Lies::Over) {
             pts.iter().map(|p| b.lying.press(*p, fall.gap)).collect()
         } else {
             let [laid, _] = b.lying.hang(&pts, &outs, fall);
             laid
         };
-        Along::new(&laid)
+        let laid = Along::new(&laid)
             .even(N)
             .into_iter()
             .map(|p| b.lying.press(p, r * h * 0.8))
-            .collect()
+            .collect();
+        if lies == Lies::Over {
+            over_hair(scene, b, laid, r * h)
+        } else {
+            laid
+        }
     };
     let outward: Vec<V3> = mid.iter().map(|p| app(&head, normal(*p))).collect();
     let along_line = Along::new(&line);
@@ -634,13 +646,127 @@ fn braid(
                 id: one.id,
             };
         }
-        link(scene, b.mats.mane, &one);
+        // a thin plait is a few dots wide: its links are made of less
+        let fine = if lies == Lies::Over {
+            [4.0, 4.0]
+        } else {
+            [5.0, 6.0]
+        };
+        link(scene, b.mats.mane, &one, fine);
     }
     if !ring {
         let end = along_line.at(long);
         let along = unit(sub(end, along_line.at((long - gap).max(0.0))));
         plait_end(scene, b, end, along, r);
     }
+}
+
+/// Brings a way out from the body until it lies on the loose hair that is there, so that what follows it is not lost
+/// in it. `r`: half the width of what is laid on it. The root stays where it is.
+fn over_hair(scene: &Scene, b: &Build, way: Vec<V3>, r: f64) -> Vec<V3> {
+    let h = b.k.m.h;
+    let name = format!("{}hair", scene.prefix);
+    let Some(part) = scene.parts.iter().position(|p| *p == name) else {
+        return way;
+    };
+    let hair: Vec<V3> = scene
+        .triangles
+        .iter()
+        .filter(|t| usize::from(t.part) == part)
+        .flat_map(|t| t.of.map(|i| scene.vertices[i as usize].place()))
+        .collect();
+    let (near, far) = (r + 0.012 * h, r + 0.05 * h);
+    let outward: Vec<V3> = way
+        .iter()
+        .map(|p| unit(sub(*p, b.lying.lean(*p))))
+        .collect();
+    let need: Vec<f64> = way
+        .iter()
+        .zip(&outward)
+        .map(|(p, out)| {
+            hair.iter().fold(0.0, |most: f64, v| {
+                let q = sub(*v, *p);
+                let along = dot(q, *out);
+                let aside = dot(q, q) - along * along;
+                if aside >= far * far || along > 0.3 * h {
+                    return most;
+                }
+                let weight = 1.0 - step(near, far, aside.max(0.0).sqrt());
+                most.max(weight * (along + 0.75 * r))
+            })
+        })
+        .collect();
+    // no step in it: as far out as its neighbours ask, and even between them
+    let last = way.len() - 1;
+    let around = |i: usize, n: usize| i.saturating_sub(n)..=(i + n).min(last);
+    let most: Vec<f64> = (0..=last)
+        .map(|i| around(i, 4).map(|k| need[k]).fold(0.0, f64::max))
+        .collect();
+    let along = Along::new(&way);
+    (0..=last)
+        .map(|i| {
+            let span = around(i, 4);
+            let many = span.clone().count() as f64;
+            let out = span.map(|k| most[k]).sum::<f64>() / many;
+            add(
+                way[i],
+                mul(outward[i], out * step(0.0, 0.14 * h, along.gone[i])),
+            )
+        })
+        .collect()
+}
+
+/// The way of a thin plait from a temple, in head coordinates: on the side of the head down before the ear and beside
+/// the jaw, then before the shoulder and down the chest.
+fn temple_way(b: &Build, cut: &Hairdo, at: At, r: f64) -> Vec<V3> {
+    let root = surface(b, cut, at);
+    let start = add(root, mul(normal(root), 0.4 * r));
+    let s = if at.lon >= 0.0 { 1.0 } else { -1.0 };
+    let way = [
+        start,
+        [
+            s * (start[0].abs() + 0.025),
+            start[1] - 0.15,
+            0.5 * start[2] + 0.06,
+        ],
+        [s * 0.27, -0.4, 0.11],
+        [s * 0.24, -0.68, 0.27],
+        [s * 0.2, -0.95, 0.42],
+        [s * 0.17, -1.5, 0.42],
+    ];
+    let way: Vec<V3> = smooth_path(&way, 16)
+        .into_iter()
+        .enumerate()
+        .map(|(i, p)| {
+            if i == 0 {
+                p
+            } else {
+                outside(&b.skull, p, 1.05 + r)
+            }
+        })
+        .collect();
+    Along::new(&as_far(&way, LAID)).even(45)
+}
+
+/// A thin plait from a temple, over the loose hair; none where no hair is rooted.
+fn temple_plait(scene: &mut Scene, b: &Build, cut: &Hairdo, at: At) {
+    let Own { long, thick, .. } = own(cut);
+    // no lower than a little over the hairline, where there is hair to begin from
+    let d = at.lon.abs();
+    let at = At {
+        lat: at.lat.max(low(cut, d) + 5.0).min(45.0),
+        ..at
+    };
+    // thinner at the edge of what grows
+    let grows = step(0.0, 5.0, inside(cut, d, at.lat));
+    if grows < 0.3 {
+        return;
+    }
+    let r = 0.037 * thick * grows;
+    let way = temple_way(b, cut, at, r);
+    // thin links that are drawn far apart read as crosses: as many as the length takes
+    let links = [r * 1.25, 80.0];
+    braid(scene, b, &way, r, links, false, Lies::Over, Some(long));
 }
 
 /// The band at the end of a plait and the tuft below it.
@@ -770,6 +896,11 @@ pub(super) fn tie_up(scene: &mut Scene, b: &Build, cut: &Hairdo, _knot_mat: usiz
         Tie::Plaits => {
             for p in places {
                 hanging_plait(scene, b, cut, p, 0.076 * thick, 13.0);
+            }
+        }
+        Tie::TemplePlaits => {
+            for p in places {
+                temple_plait(scene, b, cut, p);
             }
         }
         Tie::Crown => {

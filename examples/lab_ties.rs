@@ -76,13 +76,14 @@ fn rows(sheet: &str) -> Vec<Hairdo> {
                 ..tied(Tie::SidePlait, -8.0)
             },
         ],
-        // worn with a hat (row 1 to 4) and in a braided beard (row 5)
+        // worn with a hat (row 1 to 4 and 6) and in a braided beard (row 5)
         "hat" => vec![
             tied(Tie::Tail, 6.0),
             tied(Tie::Bun, -12.0),
             tied(Tie::Plait, -8.0),
             tied(Tie::Tails, 6.0),
             tied(Tie::None, 6.0),
+            loose(Tie::TemplePlaits, 6.0),
         ],
         // every kind at the ends of the ranges
         "ends" => [
@@ -107,6 +108,13 @@ fn rows(sheet: &str) -> Vec<Hairdo> {
             lift: 0.14,
             ..tied(Tie::Bun, 80.0)
         }],
+        "temple" => [(0.7, 6.0), (2.0, 30.0)]
+            .iter()
+            .map(|&(tail, at)| Hairdo {
+                tail,
+                ..loose(Tie::TemplePlaits, at)
+            })
+            .collect(),
         "plait" => vec![
             Cut::Braid.hairdo(),
             tied(Tie::Plait, 45.0),
@@ -215,6 +223,7 @@ fn sweep(style: &Style, only: Option<&str>) {
         ("PlaitsBack", row(Tie::Plaits, 32.0, Cut::TwinBraids)),
         ("SidePlait", row(Tie::SidePlait, 15.0, Cut::SideBraid)),
         ("Crown", row(Tie::Crown, 44.0, Cut::Crown)),
+        ("TemplePlaits", row(Tie::TemplePlaits, 8.0, Cut::HalfUp)),
     ];
     let mut jobs = Vec::new();
     for (kind, hair) in kinds {

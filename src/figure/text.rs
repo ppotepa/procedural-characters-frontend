@@ -260,6 +260,7 @@ fn read_hair(to: &mut Hairdo, name: &str, v: &Json) -> bool {
         "sheen" => set(&mut to.sheen, within(Hairdo::SHEEN)),
         "tips" => set(&mut to.tips, within(Hairdo::TIPS)),
         "salt" => set(&mut to.salt, within(Hairdo::SHARE)),
+        "ropes" => set(&mut to.ropes, within(Hairdo::SHARE)),
         _ => false,
     }
 }
@@ -282,6 +283,7 @@ fn read_whiskers(to: &mut Whiskers, name: &str, v: &Json) -> bool {
         "high" => set(&mut to.high, within(Whiskers::HIGH)),
         "join" => set(&mut to.join, within(Whiskers::SHARE)),
         "grey" => set(&mut to.grey, within(Whiskers::GREY)),
+        "flare" => set(&mut to.flare, within(Whiskers::SHARE)),
         "outline" => set(&mut to.outline, word.and_then(Outline::named)),
         "shade" => set(&mut to.shade, within(Whiskers::SHARE)),
         "plaits" => set(
@@ -550,6 +552,7 @@ fn hair_of(h: &Hairdo) -> Json {
         ("sheen", Json::Number(h.sheen)),
         ("tips", Json::Number(h.tips)),
         ("salt", Json::Number(h.salt)),
+        ("ropes", Json::Number(h.ropes)),
     ])
 }
 fn whiskers_of(w: &Whiskers) -> Json {
@@ -567,6 +570,7 @@ fn whiskers_of(w: &Whiskers) -> Json {
         ("high", Json::Number(w.high)),
         ("join", Json::Number(w.join)),
         ("grey", Json::Number(w.grey)),
+        ("flare", Json::Number(w.flare)),
         ("outline", word(w.outline.word())),
         ("shade", Json::Number(w.shade)),
         ("plaits", Json::Number(f64::from(w.plaits))),

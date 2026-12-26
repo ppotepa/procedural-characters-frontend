@@ -111,7 +111,8 @@ fn hair_row(hair: &Hairdo) -> Vec<String> {
         thick,
         sheen,
         tips,
-        salt
+        salt,
+        ropes
     )
 }
 
@@ -133,7 +134,9 @@ fn whiskers_row(whiskers: &Whiskers) -> Vec<String> {
         join,
         outline,
         shade,
-        plaits
+        plaits,
+        grey,
+        flare
     )
 }
 
