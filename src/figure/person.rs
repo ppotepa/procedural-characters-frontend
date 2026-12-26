@@ -1,7 +1,9 @@
 //! Who is drawn: what a person looks like and wears, what they feel, and how they stand to another. Plain data.
 use super::style::words;
 
-pub use super::hairdo::{Ends, Front, Hairdo, Moustache, Outline, Run, Shave, Tie, Whiskers};
+pub use super::hairdo::{
+    Brows, Ends, Front, Hairdo, Moustache, Outline, Run, Shave, Tie, Whiskers,
+};
 
 words!(
     /// The cuts of hair that have a name. The first 25 are those the people of the checks are drawn from.
@@ -329,7 +331,7 @@ pub struct Person {
     pub bearing: Bearing,
     /// Skill at work, 0 to 100.
     pub skill: f64,
-    pub brows: f64,
+    pub brows: Brows,
     pub jawline: f64,
     pub cheeks: f64,
     pub chin: f64,
@@ -364,7 +366,6 @@ impl Person {
     pub const JAW: [f64; 2] = [0.8, 1.2];
     pub const CHEEKS: [f64; 2] = [0.0, 2.0];
     pub const CHIN: [f64; 2] = [0.3, 1.8];
-    pub const BROWS: [f64; 2] = [0.5, 1.8];
 
     pub const PLAIN: Person = Person {
         build: 1.0,
@@ -380,7 +381,7 @@ impl Person {
         gait: 0.0,
         bearing: Bearing::Plain,
         skill: 60.0,
-        brows: 1.0,
+        brows: Brows::PLAIN,
         jawline: 1.0,
         cheeks: 1.0,
         chin: 1.0,

@@ -279,8 +279,14 @@ fn a_walker_does_not_slide() {
 
 #[test]
 fn measures_of_hair_and_beard_come_back_from_text() {
-    use super::person::{Beard, Front, Hairdo, Moustache, Tie, Whiskers};
+    use super::person::{Beard, Brows, Front, Hairdo, Moustache, Tie, Whiskers};
     let mut settings = Settings::default();
+    settings.person.brows = Brows {
+        arch: 0.03,
+        apart: 0.0,
+        bushy: 0.5,
+        ..Brows::PLAIN
+    };
     settings.person.hair = Hairdo {
         top: 0.4,
         sides: 0.05,
@@ -302,9 +308,17 @@ fn measures_of_hair_and_beard_come_back_from_text() {
     assert_eq!(again.read(&settings.write()), Some(Vec::new()));
     assert_eq!(again, settings);
     // a name, and one measure set over it; what is unknown or out of range is left out and named
-    let one = r#"{"person":{"cut":"bob","hair":{"top":0.3,"nothing":1},"beard":"full","whiskers":{"chin":9}}}"#;
+    let one = r#"{"person":{"cut":"bob","hair":{"top":0.3,"nothing":1},"beard":"full","whiskers":{"chin":9},"brows":{"thick":1.5,"arch":1}}}"#;
     let left = again.read(one).expect("it is JSON");
-    assert_eq!(left, ["person.hair", "person.whiskers"]);
+    assert_eq!(
+        left,
+        [
+            "person.hair.nothing",
+            "person.whiskers.chin",
+            "person.brows.arch"
+        ]
+    );
+    assert_eq!(again.person.brows.thick, 1.5);
     assert_eq!(
         again.person.hair,
         Hairdo {

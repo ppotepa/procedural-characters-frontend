@@ -1,9 +1,9 @@
 //! Styles and people as text (JSON), the same that the studio page of the prototype writes and reads.
 use super::json::{parse, print, Json};
 use super::person::{
-    Beard, Bearing, Bond, Carry, Cut, Ends, Eyes, Feelings, Front, Hairdo, Hat, Held, Moustache,
-    Mouth, Nose, Outfit, Outline, Over, Person, Rgb, Run, Shave, Tie, Weave, Whiskers, Wound,
-    WoundPart,
+    Beard, Bearing, Bond, Brows, Carry, Cut, Ends, Eyes, Feelings, Front, Hairdo, Hat, Held,
+    Moustache, Mouth, Nose, Outfit, Outline, Over, Person, Rgb, Run, Shave, Tie, Weave, Whiskers,
+    Wound, WoundPart,
 };
 use super::style::{is_of_shape, ready, shapes, Follow, Profile, Style, Styles, Value, View};
 use std::borrow::Cow;
@@ -191,15 +191,11 @@ fn read_trait(to: &mut Person, name: &str, v: &Json) -> bool {
         "gait" => set(&mut to.gait, v.number(0.0, 999.0)),
         "bearing" => set(&mut to.bearing, word.and_then(Bearing::named)),
         "skill" => set(&mut to.skill, v.number(0.0, 100.0)),
-        "brows" => set(&mut to.brows, within(Person::BROWS)),
         "jawline" => set(&mut to.jawline, within(Person::JAW)),
         "cheeks" => set(&mut to.cheeks, within(Person::CHEEKS)),
         "chin" => set(&mut to.chin, within(Person::CHIN)),
         // a name sets every measure; measures given beside it are set over that
         "cut" => v.is_null() || set(&mut to.hair, word.and_then(Cut::named).map(Cut::hairdo)),
-        "hair" => v.entries().iter().fold(v.is_map(), |all, (name, v)| {
-            read_hair(&mut to.hair, name, v) && all
-        }),
         "hat" => set(&mut to.hat, word.and_then(Hat::named)),
         "beard" => {
             v.is_null()
@@ -208,9 +204,6 @@ fn read_trait(to: &mut Person, name: &str, v: &Json) -> bool {
                     word.and_then(Beard::named).map(Beard::whiskers),
                 )
         }
-        "whiskers" => v.entries().iter().fold(v.is_map(), |all, (name, v)| {
-            read_whiskers(&mut to.whiskers, name, v) && all
-        }),
         "outfit" => set(&mut to.outfit, word.and_then(Outfit::named)),
         "over" => set(&mut to.over, word.and_then(Over::named)),
         "weave" => set(&mut to.weave, word.and_then(Weave::named)),
@@ -295,6 +288,20 @@ fn read_whiskers(to: &mut Whiskers, name: &str, v: &Json) -> bool {
     }
 }
 
+/// One measure of the brows; false when it is unknown or out of range.
+fn read_brows(to: &mut Brows, name: &str, v: &Json) -> bool {
+    let within = |[least, most]: [f64; 2]| v.number(least, most);
+    match name {
+        "thick" => set(&mut to.thick, within(Brows::THICK)),
+        "arch" => set(&mut to.arch, within(Brows::ARCH)),
+        "slant" => set(&mut to.slant, within(Brows::SLANT)),
+        "long" => set(&mut to.long, within(Brows::LONG)),
+        "apart" => set(&mut to.apart, within(Brows::APART)),
+        "bushy" => set(&mut to.bushy, within(Brows::BUSHY)),
+        _ => false,
+    }
+}
+
 fn read_person(to: &mut Person, src: Option<&Json>, at: &str, left: &mut Left) {
     for (name, v) in src.map_or(&[][..], Json::entries) {
         if name == "colors" {
@@ -302,6 +309,18 @@ fn read_person(to: &mut Person, src: Option<&Json>, at: &str, left: &mut Left) {
                 let done = colour(c).zip(to.colors.named(part)).map(|(c, to)| *to = c);
                 if done.is_none() {
                     left.push(format!("{at}.colors.{part}"));
+                }
+            }
+        } else if matches!(name.as_str(), "hair" | "whiskers" | "brows") && v.is_map() {
+            // measure by measure, so that the one that is unknown or out of range is named
+            for (measure, v) in v.entries() {
+                let done = match name.as_str() {
+                    "hair" => read_hair(&mut to.hair, measure, v),
+                    "brows" => read_brows(&mut to.brows, measure, v),
+                    _ => read_whiskers(&mut to.whiskers, measure, v),
+                };
+                if !done {
+                    left.push(format!("{at}.{name}.{measure}"));
                 }
             }
         } else if !read_trait(to, name, v) {
@@ -541,6 +560,17 @@ fn whiskers_of(w: &Whiskers) -> Json {
         ("plaits", Json::Number(f64::from(w.plaits))),
     ])
 }
+fn brows_of(b: &Brows) -> Json {
+    object([
+        ("thick", Json::Number(b.thick)),
+        ("arch", Json::Number(b.arch)),
+        ("slant", Json::Number(b.slant)),
+        ("long", Json::Number(b.long)),
+        ("apart", Json::Number(b.apart)),
+        ("bushy", Json::Number(b.bushy)),
+    ])
+}
+
 fn person_of(p: &Person) -> Json {
     let mut colors = p.colors;
     let colors = super::person::Colors::NAMES.iter().filter_map(|&name| {
@@ -572,7 +602,7 @@ fn person_of(p: &Person) -> Json {
         ("gait", Json::Number(p.gait)),
         ("bearing", word(p.bearing.word())),
         ("skill", Json::Number(p.skill)),
-        ("brows", Json::Number(p.brows)),
+        ("brows", brows_of(&p.brows)),
         ("jawline", Json::Number(p.jawline)),
         ("cheeks", Json::Number(p.cheeks)),
         ("chin", Json::Number(p.chin)),

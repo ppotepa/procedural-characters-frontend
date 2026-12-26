@@ -312,3 +312,38 @@ impl Whiskers {
             .fold(self.neck, f64::max)
     }
 }
+
+/// The eyebrows: hair of the face, and a person's own as the cut is.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Brows {
+    /// How thick, as a share of the usual.
+    pub thick: f64,
+    /// How far the brow rises between its ends, in head heights: a straight one at nothing.
+    pub arch: f64,
+    /// How far the outer end lies above the inner one, in head heights; below it when negative.
+    pub slant: f64,
+    /// How far to the side the brow runs, as a share of the usual.
+    pub long: f64,
+    /// How far from the middle of the face a brow begins, in head heights: the two meet at nothing.
+    pub apart: f64,
+    /// How unruly, 0 to 1: an uneven edge and hairs that stand out of the line.
+    pub bushy: f64,
+}
+
+impl Brows {
+    pub const THICK: [f64; 2] = [0.5, 1.8];
+    pub const ARCH: [f64; 2] = [0.0, 0.04];
+    pub const SLANT: [f64; 2] = [-0.02, 0.02];
+    pub const LONG: [f64; 2] = [0.75, 1.15];
+    pub const APART: [f64; 2] = [0.0, 0.1];
+    pub const BUSHY: [f64; 2] = [0.0, 1.0];
+    /// The usual brows.
+    pub const PLAIN: Brows = Brows {
+        thick: 1.0,
+        arch: 0.018,
+        slant: 0.0,
+        long: 1.0,
+        apart: 0.07,
+        bushy: 0.0,
+    };
+}

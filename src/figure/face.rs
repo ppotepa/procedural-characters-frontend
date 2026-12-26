@@ -1,7 +1,7 @@
 //! The face, painted on the skin of the head. Across is measured in degrees round the head, up in head heights.
 use super::build::{blend, Build};
 use super::math::{clamp, hash, noise, step, RAD};
-use super::person::{Eyes, Mouth, Person, Rgb, Wound, WoundPart};
+use super::person::{Brows, Eyes, Mouth, Rgb, Wound, WoundPart};
 use super::scene::{Drawing, Hit, Scene, Stuff};
 use super::skull::{nose_shape, NoseShape};
 use super::style::EyeKind;
@@ -54,7 +54,7 @@ struct Face {
     shut: bool,
     open: f64,
     cuts: Vec<Wound>,
-    brows: f64,
+    brows: Brows,
     /// How thin a child's brows are.
     thin: f64,
     age_lines: f64,
@@ -196,7 +196,10 @@ pub fn drawing(scene: &mut Scene, b: &Build, mood: &state::FaceMood) -> Drawing 
         shut: blinks(b),
         open: talk + mood.open * 0.45 + chat + b.pose.open,
         cuts: cuts.copied().collect(),
-        brows: style.shown(person.brows, style.brow_size, Person::BROWS),
+        brows: Brows {
+            thick: style.shown(person.brows.thick, style.brow_size, Brows::THICK),
+            ..person.brows
+        },
         thin: 1.0 - 0.35 * person.young(),
         age_lines: step(40.0, 80.0, person.age) * style.lines,
         stern: person.mouth == Mouth::Stern,
@@ -236,10 +239,7 @@ impl Face {
             }
         }
         let my = self.mouth_line(at);
-        if self.eyes(at, h)
-            || self.brow(at, h)
-            || self.nose_and_lips(at, my, h)
-        {
+        if self.eyes(at, h) || self.brow(at, h) || self.nose_and_lips(at, my, h) {
             return;
         }
         self.bridge(at, h);
@@ -384,16 +384,23 @@ impl Face {
         let Spot { u, x, ax, y } = at;
         let mood = &self.mood;
         let stern = if self.stern { (ax - 0.16) * 0.35 } else { 0.0 };
+        let own = &self.brows;
+        // the two ends of a brow; between two that meet the line runs level over the nose
+        let (inner, outer) = (own.apart, 0.07 + 0.192 * own.long);
+        let along = ax.max(0.07);
         let by = y - 0.08 + self.eye_at[1]
             - 1.4 * self.lift
             - mood.brow_up * 0.032
             - mood.brow_in * (0.175 - ax) * 0.6
             - stern
-            + ((ax - 0.15) / 0.1).powi(2) * 0.018;
+            - own.slant * (along - 0.166) / 0.192
+            + ((along - 0.15) / 0.1).powi(2) * own.arch;
         let wide = 0.0175
-            * self.brows
+            * own.thick
             * self.thin
-            * (1.0 - 0.55 * step(0.17, 0.26, ax))
+            * (1.0 - 0.55 * step(outer - 0.092, outer - 0.002, ax))
+            * (0.55 + 0.45 * step(0.02, 0.07, ax))
+            * (1.0 + own.bushy * 0.9 * (noise(u * 46.0, 7.0) - 0.35))
             * (1.0 + 0.45 * mood.brow_in.abs().min(1.0));
         let frown = (-mood.brow_in).max(0.0);
         if frown > 0.3 && ax > 0.022 && ax < 0.048 && y > 0.04 && y < 0.05 + 0.09 * frown {
@@ -402,10 +409,10 @@ impl Face {
         if mood.brow_up > 0.45 && ax < 0.19 && (y - 0.19 - 0.01 * (x * 18.0).cos()).abs() < 0.007 {
             h.light -= 0.2 * mood.brow_up;
         }
-        let hairs = ax > 0.07
-            && ax < 0.262
+        let hairs = ax > inner
+            && ax < outer
             && by.abs() < wide
-            && noise(u * 1.1 + by * 160.0, y * 50.0) > 0.22 - 0.1 * self.brows;
+            && noise(u * 1.1 + by * 160.0, y * 50.0) > 0.22 - 0.1 * own.thick - 0.12 * own.bushy;
         if hairs {
             h.mat = self.paints.brow;
             h.light += (noise(u * 2.0, y * 80.0) - 0.5) * 0.2;

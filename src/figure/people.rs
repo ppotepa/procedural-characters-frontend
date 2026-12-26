@@ -120,7 +120,7 @@ impl Person {
         }
         p.age = (18.0 + u.next() * 62.0).round();
         p.build = u.measure(0.84, 0.44);
-        p.brows = u.measure(0.7, 0.8);
+        p.brows.thick = u.measure(0.7, 0.8);
         p.jawline = u.measure(0.86, 0.3);
         p.cheeks = u.measure(0.4, 1.3);
         p.chin = u.measure(0.5, 1.0);
