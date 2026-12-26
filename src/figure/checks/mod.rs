@@ -10,6 +10,7 @@ mod cuts;
 mod faces;
 mod floating;
 mod hair;
+mod hats;
 mod heads;
 mod looks;
 mod moving;
