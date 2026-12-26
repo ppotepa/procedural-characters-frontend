@@ -118,7 +118,8 @@ fn paints(scene: &mut Scene, b: &Build, mood: &state::FaceMood, thin: f64) -> Pa
         pupil: m(blend(c.eyes, [0x0c, 0x08, 0x12], 0.8), Stuff::Leather, 2.0),
         glint: m([0xff; 3], Stuff::Cloth, 1.2),
         lash: m(blend(c.skin, night, 0.86), Stuff::Cloth, 1.7),
-        brow: m(blend(c.hair, night, 0.25), Stuff::Cloth, 1.4),
+        // darker and browner than the hair of the head: fair brows are not yellow
+        brow: m(blend(c.hair, [0x34, 0x22, 0x18], 0.4), Stuff::Cloth, 1.4),
         lip: m(blend(c.skin, [0xa0, 0x3c, 0x40], 0.5), Stuff::Skin, 1.7),
         dark: m([0x4a, 0x1c, 0x24], Stuff::Cloth, 1.5),
         red: m(blend(c.skin, [0xb0, 0x3a, 0x34], 0.65), Stuff::Skin, 1.4),
