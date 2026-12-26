@@ -8,7 +8,7 @@ use super::hats::{self, Covered};
 use super::math::{
     add, app, bump, clamp, cross, dot, hash, len, mix, mixv, mul, noise, step, sub, unit, RAD, V3,
 };
-use super::scalp::{inside, low, natural, rooted};
+use super::scalp::{inside, natural, rooted};
 use super::scene::{Scene, Sheet, Stuff};
 use super::ties::gathered;
 
@@ -129,14 +129,22 @@ pub(super) fn depth(cut: &Hairdo, cover: Option<Hairline>, lon: f64, lat: f64) -
     // to the line of a razor the mass thins to nothing over two or three cells, so that its edge lies on the skin; a
     // tuft is a round patch with a thickness of its own
     let rise = if patch {
-        rounded(edge / 15.0)
+        rounded(edge / cut.fade.clamp(15.0, 21.0))
     } else if cut.shave == Shave::None {
         grown
     } else {
-        let razor = step(0.0, 7.0, rooted(cut, d, lat) - edge);
-        // a fade spreads that over as many degrees as it is wide
-        let band = (6.0 + 28.0 * off.min(0.4)).max(cut.fade);
-        mix(grown, step(0.0, band, edge), razor)
+        let root = rooted(cut, d, lat);
+        let razor = step(0.0, 7.0, root - edge);
+        // a fade spreads that over as many degrees as it is wide, or as there is hair left to spread it into
+        let fade = cut.fade.min(40.0 - 4.0 * cut.gone);
+        let band = (6.0 + 28.0 * off.min(0.4)).max(fade);
+        let faded = mix(grown, step(0.0, band, edge), razor);
+        // and where a faded head has gone bald the mass thins out to that edge too, with no lip
+        if cut.fade > 0.0 && cut.gone > 0.0 {
+            faded.min(grown * step(0.0, 12.0, root))
+        } else {
+            faded
+        }
     };
     -0.002 + (out.max(0.01) + 0.002) * rise
 }
@@ -404,13 +412,12 @@ pub(super) fn mass(scene: &mut Scene, b: &Build, cut: &Hairdo, hat: &Covered) {
 /// How many colours the skin of a fade is painted in: so close that the grain of the stubble hides the steps.
 const SHADES: usize = 14;
 
-/// The skin of a fade: a film over the head along the line of a shave, `fade` degrees under it, on which the stubble
-/// darkens evenly from what is shaven to the roots of the hair. It goes on a little over the line, where the mass
-/// comes out of it.
+/// The skin of a fade: a film over the head outside the edge of a shave, `fade` degrees wide, on which the stubble
+/// darkens evenly from what is shaven to the roots of the hair. It goes on a little inside the edge, where the mass
+/// comes out of it. Where hair has gone and there is little of it to fade into, it stays as the shaven skin is.
 fn fading(scene: &mut Scene, b: &Build, cut: &Hairdo) {
-    const ROWS: usize = 9;
     let fade = clamp(cut.fade, 0.0, Hairdo::FADE[1]);
-    if fade <= 0.0 || !matches!(cut.shave, Shave::Sides | Shave::Nape) {
+    if fade <= 0.0 || cut.shave == Shave::None {
         return;
     }
     let (hair, skin) = (b.colors.hair, b.colors.skin);
@@ -444,24 +451,51 @@ fn fading(scene: &mut Scene, b: &Build, cut: &Hairdo) {
     );
     scene.materials[paint].weight = 1.5;
     let lons = &b.skull.lons;
-    let mut places = Vec::with_capacity(ROWS * lons.len());
-    for r in 0..ROWS {
+    let nc = lons.len();
+    // every other row of the skull is fine enough for a colour that changes over many degrees
+    let lats: Vec<f64> = b
+        .skull
+        .ys
+        .iter()
+        .step_by(2)
+        .map(|y| clamp(y * 2.0, -1.0, 1.0).asin() / RAD)
+        .collect();
+    let above = 0.4 * fade + 2.0;
+    // how far inside the hair a place is, how far inside what has roots, and whether a razor made the difference
+    let place = |lat: f64, lon: f64| {
+        let d = lon.abs();
+        let [edge, root] = [inside(cut, d, lat), rooted(cut, d, lat)];
+        (edge, root, root - edge > 0.5)
+    };
+    let wanted: Vec<usize> = (0..lats.len())
+        .filter(|&r| {
+            lons.iter().any(|&lon| {
+                let (edge, root, shaven) = place(lats[r], lon);
+                root > 0.0 && shaven && edge > -fade && edge < above
+            })
+        })
+        .collect();
+    let (Some(&first), Some(&last)) = (wanted.first(), wanted.last()) else {
+        return;
+    };
+    let lats = &lats[first.saturating_sub(1)..(last + 2).min(lats.len())];
+    let rows = lats.len();
+    let mut places = Vec::with_capacity(rows * nc);
+    for &lat in lats {
         for &lon in lons {
-            let d = lon.abs();
-            let line = low(cut, d);
-            let [from, to] = [line - fade, line + 0.4 * fade + 2.0];
-            let lat = mix(from, to, r as f64 / (ROWS - 1) as f64).min(89.0);
-            // only where hair would grow, and where the razor and not the hairline draws the line
-            let shown = rooted(cut, d, lat) > 0.0 && line - natural(cut, d) > 0.5;
+            let (edge, root, shaven) = place(lat, lon);
+            // only where hair would grow, and not deep under hair that no razor has been near
+            let shown =
+                root > 0.0 && edge > -fade - 4.0 && (edge <= 0.0 || shaven && edge < above + 7.0);
             let k = if shown { 1.009 } else { 0.97 };
             let on = b.skull.on(lon, lat);
             let p: V3 = std::array::from_fn(|i| MIDDLE[i] + (on[i] - MIDDLE[i]) * k);
-            places.push((p, unit(sub(on, MIDDLE)), [lon, (lat - from) / fade]));
+            let dark = clamp(1.0 + edge / fade, 0.0, 1.0) * step(1.0, 14.0, root);
+            places.push((p, unit(sub(on, MIDDLE)), [lon, dark]));
         }
     }
-    let nc = lons.len();
     let sheet = Sheet {
-        rows_at: Some((0..ROWS).map(|r| r as f64).collect()),
+        rows_at: Some((0..rows).map(|r| r as f64).collect()),
         cols_at: Some(lons.clone()),
         ..Sheet::new(0.0, 0.0)
     };
@@ -526,7 +560,12 @@ fn strip(scene: &mut Scene, b: &Build, cut: &Hairdo) {
             if curl > 0.0 {
                 high += curl * 0.12 * lumps(u, mix(0.21, 0.125, curl));
             }
-            let wall = (1.0 - x.powi(4)).max(0.0).sqrt();
+            let mut wall = (1.0 - x.powi(4)).max(0.0).sqrt();
+            if cut.fade > 0.0 {
+                // a faded strip comes out of the skin over as many degrees from its edge, or over all of its width
+                let wide = angle / RAD;
+                wall *= step(0.0, cut.fade.min(wide), (1.0 - x.abs()) * wide);
+            }
             let p = add(base, mul(middle, 0.4 * high * ends * wall - 0.002));
             let on = grain.map_or_else(
                 || [x * half / BUNDLE, CAP + along],
