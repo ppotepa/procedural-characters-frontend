@@ -185,11 +185,7 @@ fn grow(
         let lat = y.asin() / RAD;
         let d = lon.abs();
         // low on the nape a clump would stand off as a flap
-        if lat < -5.0
-            || d < 85.0
-            || inside(cut, d, lat) < 0.0
-            || cover.is_some_and(|f| lat > f(d) + 3.0 || d < 52.0)
-        {
+        if lat < -5.0 || d < 85.0 || inside(cut, d, lat) < 0.0 || cover.is_some_and(|_| d < 52.0) {
             continue;
         }
         made += 1.0;
@@ -704,7 +700,7 @@ pub(super) fn sheets(scene: &mut Scene, b: &Build, cut: &Hairdo, hat: &Covered) 
     if around <= 0.45 && (cut.ends == Ends::Under || combed || cut.fade > 0.0) || short_untidy {
         rings.clear();
     }
-    let coiled = ringlets(cut) && !covered;
+    let coiled = ringlets(cut) && !hat.hidden;
     // behind ringlets hangs a plain sheet of the same hair, so that nothing shows through between them
     if coiled {
         rings.truncate(2);
@@ -734,9 +730,68 @@ pub(super) fn sheets(scene: &mut Scene, b: &Build, cut: &Hairdo, hat: &Covered) 
         lay(scene, b, cut, hat, ring, rows, layered);
     }
     if coiled {
-        coils(scene, b, cut);
+        coils(scene, b, cut, hat);
     }
     across(scene, b, cut, hat);
+}
+
+/// The hat a loose lock comes out from under: one that leaves the hair free below its edge.
+fn edge_of(hat: &Covered) -> Option<Hairline> {
+    hat.cover.filter(|_| !hat.hidden)
+}
+
+/// What is seen of a way rooted under a hat: it begins just inside the hat's edge, lies flat where it comes out and
+/// only then hangs as it would. Nothing comes out before the ear, and of what ends under the hat nothing is left.
+fn from_under(
+    skull: &Skull,
+    low: Hairline,
+    tails: bool,
+    pts: &[V3],
+    outs: &[V3],
+) -> Option<(Vec<V3>, Vec<V3>)> {
+    let round = |p: V3| p[0].atan2(p[2]) / RAD;
+    let up = |p: V3| clamp(p[1] / len(p).max(1e-6), -1.0, 1.0).asin() / RAD;
+    // how far a place lies over the edge of the hat
+    let over = |p: V3| up(p) - (low(round(p).abs()) + 4.0);
+    let k = pts.iter().position(|p| over(*p) < 0.0)?;
+    let (mut way, mut out) = (pts[k..].to_vec(), outs[k..].to_vec());
+    if k > 0 {
+        let (a, c) = (over(pts[k - 1]), over(pts[k]));
+        let t = clamp(a / (a - c).max(1e-6), 0.0, 1.0);
+        way.insert(0, mixv(pts[k - 1], pts[k], t));
+        out.insert(0, unit(mixv(outs[k - 1], outs[k], t)));
+    }
+    if way.len() < 2 || round(way[0]).abs() < 72.0 {
+        return None;
+    }
+    let mut gone = 0.0;
+    let mut before = way[0];
+    for p in &mut way {
+        gone += len(sub(*p, before));
+        before = *p;
+        let loose = step(0.04, 0.3, gone);
+        if loose < 1.0 && p[1] > -0.4 {
+            let flat = mul(skull.on(round(*p), up(*p)), 1.02);
+            *p = mixv(flat, *p, loose);
+        }
+    }
+    // the cloth and the metal stand a tenth of the head off the skull: by their edge the hair keeps inside that
+    for p in &mut way {
+        let below = (low(round(*p).abs()) - up(*p)).max(0.0);
+        if p[1] > -0.45 && below < 25.0 {
+            let most = len(skull.on(round(*p), up(*p))) * (1.04 + 0.012 * below);
+            if len(*p) > most {
+                *p = mul(*p, most / len(*p));
+            }
+        }
+    }
+    // the tails of a knot at the back hang over the hair
+    for p in &mut way {
+        if tails && p[0].abs() < 0.24 && p[1] < 0.05 && p[1] > -0.62 {
+            p[2] = p[2].max(-0.51);
+        }
+    }
+    Some((way, out))
 }
 
 /// The latitude a way is rooted at: as high as hair grows there, no higher than `top`.
@@ -781,6 +836,7 @@ fn lay(
 ) {
     let (skull, h) = (&b.skull, b.k.m.h);
     let covered = hat.cover.is_some();
+    let tails = b.who.person.hat == super::person::Hat::Kerchief;
     let lined = cut.ends != Ends::Points;
     let mut ways: Vec<Option<Way>> = Vec::new();
     for j in 0..ROUND {
@@ -789,8 +845,10 @@ fn lay(
         let lon = if turn > 180.0 { turn - 360.0 } else { turn };
         let d = lon.abs();
         // under a hat nothing is rooted over the brow, and a lower layer is rooted behind the ear
-        let lat =
-            rooted_at(cut, hat, d, ring.top).filter(|_| !(covered && d < 52.0) && d >= ring.front);
+        let bare = Covered::default();
+        let grows = if edge_of(hat).is_some() { &bare } else { hat };
+        let lat = rooted_at(cut, grows, d, ring.top)
+            .filter(|_| !(covered && d < 52.0) && d >= ring.front);
         let Some(lat) = lat else {
             ways.push(None);
             continue;
@@ -845,7 +903,7 @@ fn lay(
             top,
         };
         let root = mul(skull.on(lon, lat), 1.005);
-        let (mut pts, outs) = lock_way(skull, cut, covered, &own, root);
+        let (mut pts, mut outs) = lock_way(skull, cut, covered, &own, root);
         if pts.len() < 2 || arc(&pts) < SHORT {
             ways.push(None);
             continue;
@@ -875,10 +933,21 @@ fn lay(
         }
         // all layers wave in one phase, or they would cross
         wave_way(cut, 1.4 * noise(x + 51.0, z), &mut pts, &outs);
+        if let Some(low) = edge_of(hat) {
+            match from_under(skull, low, tails, &pts, &outs) {
+                Some((way, out)) if arc(&way) >= SHORT => (pts, outs) = (way, out),
+                _ => {
+                    ways.push(None);
+                    continue;
+                }
+            }
+        }
         let pts: Vec<V3> = pts.iter().map(|p| mirrored(*p, cut.side)).collect();
         let outs: Vec<V3> = outs.iter().map(|p| mirrored(*p, cut.side)).collect();
         // the outer layer lies a little clearer of the body: its flat faces would let a shoulder through
-        let gap = if top { 0.022 } else { 0.014 };
+        // (what comes out from under a hat begins low and has less way to get clear of the shoulders)
+        let more = if edge_of(hat).is_some() { 0.012 } else { 0.0 };
+        let gap = more + if top { 0.022 } else { 0.014 };
         let [mut way, outs] = onto_body(b, cut, &pts, &outs, gap);
         // a lower layer lies under the one above it, so that they do not cut through each other in teeth
         for (p, o) in way.iter_mut().zip(&outs) {
@@ -891,7 +960,7 @@ fn lay(
                         (if layered > 0.5 { 0.013 } else { 0.024 }) * h * ring.layer,
                     ),
                 ),
-                0.014,
+                0.014 + more,
             );
         }
         // the points are of unequal widths and depths: they follow a noise round the head, not every other way
@@ -967,7 +1036,7 @@ fn lay(
 const COILS: [f64; 4] = [78.0, 108.0, 137.0, 166.0];
 
 /// Ringlets: a few thick twisted columns that hang from under the smooth top, side by side.
-fn coils(scene: &mut Scene, b: &Build, cut: &Hairdo) {
+fn coils(scene: &mut Scene, b: &Build, cut: &Hairdo, hat: &Covered) {
     let (skull, h) = (&b.skull, b.k.m.h);
     let hung = Hairdo {
         fall: cut.fall.max(0.8),
@@ -976,6 +1045,7 @@ fn coils(scene: &mut Scene, b: &Build, cut: &Hairdo) {
         turns: 0.0,
         ..*cut
     };
+    let tails = b.who.person.hat == super::person::Hat::Kerchief;
     // half the width of a column; its screw is never wider than that, so it reads as one twisted body
     let wide = 0.05 + 0.5 * cut.lock;
     let radius = (0.6 * cut.wave).min(0.5 * wide);
@@ -1001,6 +1071,13 @@ fn coils(scene: &mut Scene, b: &Build, cut: &Hairdo) {
             };
             let root = mul(skull.on(lon, lat), 1.005);
             let (pts, outs) = lock_way(skull, &hung, false, &own, root);
+            let (pts, outs) = match edge_of(hat) {
+                Some(low) => match from_under(skull, low, tails, &pts, &outs) {
+                    Some(way) => way,
+                    None => continue,
+                },
+                None => (pts, outs),
+            };
             if pts.len() < 3 {
                 continue;
             }
@@ -1152,7 +1229,17 @@ pub(super) fn clumps(scene: &mut Scene, b: &Build, cut: &Hairdo, hat: &Covered) 
         messy: cut.messy * 0.5,
         ..*cut
     };
-    for lock in grow(&b.skull, &calm, hat.cover, wanted, wide) {
+    let tails = person.hat == super::person::Hat::Kerchief;
+    for mut lock in grow(&b.skull, &calm, hat.cover, wanted, wide) {
+        if hat.hidden {
+            continue;
+        }
+        if let Some(low) = edge_of(hat) {
+            let Some(way) = from_under(&b.skull, low, tails, &lock.pts, &lock.outs) else {
+                continue;
+            };
+            (lock.pts, lock.outs) = way;
+        }
         let pts: Vec<V3> = lock
             .pts
             .iter()

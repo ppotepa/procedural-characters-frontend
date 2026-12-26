@@ -405,11 +405,11 @@ fn no_named_beard_fights_a_hat() {
 const KNOWN_CUTS: [(&str, &str); 17] = [
     (
         "Beret lost",
-        "highBraid highTail longCurls shavenBraid tendrilTail",
+        "highBraid highTail shavenBraid tendrilTail",
     ),
     (
         "Brimmed lost",
-        "highBraid highTail longCurls shavenBraid tendrilTail",
+        "highBraid highTail shavenBraid tendrilTail",
     ),
     (
         "Brimmed through",
@@ -417,11 +417,7 @@ const KNOWN_CUTS: [(&str, &str); 17] = [
     ),
     (
         "Coif lost",
-        "bandLong bandWaves centrePart crownAndLong deepWaves fringeRinglets halfBun halfUp halfUpCurls \
-         halfUpFringe halfUpWaves highBraid highTail locks locksHalfUp long longCurls longCurtains longFringe \
-         longLayers longSidePart longSwept longSweptBack longWreath looseRinglets mane mullet recedingSwept \
-         ringlets shag shavenBraid shoulderFringe shoulderRinglets smallBraids sweptBack templePlaits \
-         templePlaitsMane templePlaitsWaves tendrilTail unkempt veryLong waves wild",
+        "highBraid highTail shavenBraid tendrilTail",
     ),
     (
         "Coif swallows",
@@ -437,15 +433,11 @@ const KNOWN_CUTS: [(&str, &str); 17] = [
     ),
     (
         "FeltCap lost",
-        "highBraid highTail longCurls shavenBraid tendrilTail",
+        "highBraid highTail shavenBraid tendrilTail",
     ),
     (
         "Helmet lost",
-        "bandLong bandWaves centrePart crownAndLong deepWaves fringeRinglets halfUp halfUpCurls halfUpFringe \
-         halfUpWaves highBraid highTail locks locksHalfUp long longCurls longCurtains longFringe longLayers \
-         longSidePart longSwept longSweptBack longWreath looseRinglets mane mullet recedingSwept ringlets \
-         shag shavenBraid shoulderFringe shoulderRinglets smallBraids sweptBack templePlaits templePlaitsMane \
-         templePlaitsWaves tendrilTail unkempt veryLong waves wild",
+        "highBraid highTail shavenBraid tendrilTail",
     ),
     (
         "Helmet swallows",
@@ -460,20 +452,18 @@ const KNOWN_CUTS: [(&str, &str); 17] = [
     ),
     (
         "Kerchief lost",
-        "bandLong bandWaves centrePart crownAndLong deepWaves fringeRinglets halfUp halfUpCurls halfUpFringe \
-         halfUpWaves highBraid highTail locks locksHalfUp long longCurls longCurtains longFringe longLayers \
-         longSidePart longSwept longSweptBack longWreath looseRinglets mane mullet recedingSwept ringlets \
-         shag shavenBraid shoulderFringe shoulderRinglets smallBraids sweptBack templePlaits templePlaitsMane \
-         templePlaitsWaves tendrilTail unkempt veryLong waves wild",
+        "highBraid highTail shavenBraid tendrilTail",
     ),
     (
         "Kerchief swallows",
-        "bandLong bandWaves braid deepWaves earBuns fringeLoops fringeLowBun fringeTail fringeTwinBraids \
-         halfBun halfUp locks locksHalfUp long longCurls longCurtains longFringe longLayers longLoops \
-         longSidePart longSwept longSweptBack longTail longTwinBraids loops looseLowBun looseRinglets \
-         lowTwinBraids midBun oneSideBraid ponytail rowBraidsTail shortPlait shortTwinBraids sideBraid \
-         sideTail smallBraids templePlaits templePlaitsWaves tendrilBraid twinBraids twinTails veryLong waves \
-         wild",
+        "angledBob bandBob bandLong bandWaves bob braid centrePart crownAndLong curledEnds deepWaves earBuns \
+         fringeLoops fringeLowBun fringeRinglets fringeTail fringeTwinBraids halfUp halfUpCurls halfUpWaves \
+         locks locksHalfUp long longBob longCurls longCurtains longFringe longLayers longLoops longSidePart \
+         longSwept longSweptBack longTail longTwinBraids loops looseLowBun looseRinglets lowTwinBraids mane \
+         midBun oneSideBraid ponytail recedingSwept ringlets rowBraidsTail shag shortPlait shortTwinBraids \
+         shoulderFringe shoulderLocks shoulderRinglets sideBraid sideTail smallBraids sweptBack templePlaits \
+         templePlaitsMane templePlaitsShort templePlaitsWaves tendrilBraid thinOnTop twinBraids twinTails \
+         unkempt veryLong waves wavyBob wild",
     ),
     (
         "Kerchief through",
@@ -483,7 +473,7 @@ const KNOWN_CUTS: [(&str, &str); 17] = [
     ),
     (
         "KettleHat lost",
-        "highBraid highTail longCurls shavenBraid tendrilTail",
+        "highBraid highTail shavenBraid tendrilTail",
     ),
     (
         "KettleHat through",
@@ -491,7 +481,7 @@ const KNOWN_CUTS: [(&str, &str); 17] = [
     ),
     (
         "Straw lost",
-        "highBraid highTail longCurls shavenBraid tendrilTail",
+        "highBraid highTail shavenBraid tendrilTail",
     ),
     (
         "Straw through",
