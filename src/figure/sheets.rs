@@ -2,7 +2,7 @@
 //! clumps over them where the hair is unruly.
 use super::build::Build;
 use super::cap::depth;
-use super::clump::{clump, Shape, BUNDLE, COIL, CURL, LONG, PLAIN, SPAN};
+use super::clump::{clump, Shape, BUNDLE, COIL, CURL, LONG, PLAIN, ROPE, SPAN};
 use super::hair::{free, table, tied, Hairline};
 use super::hairdo::{Ends, Front, Hairdo, Run, Shave, Tie};
 use super::hats::{self, Covered};
@@ -386,7 +386,7 @@ fn turn_end(skull: &Skull, ends: Ends, long: f64, pts: &mut [V3], outs: &[V3]) {
 
 /// Untidy hair: locks leave the mass a little and unevenly, more toward their ends.
 fn ruffle(messy: f64, draw: &dyn Fn(f64) -> f64, pts: &mut [V3], outs: &[V3]) {
-    let much = 0.07 * clamp(messy - 0.3, 0.0, 1.0);
+    let much = 0.04 * clamp(messy - 0.3, 0.0, 1.0);
     if much <= 0.0 {
         return;
     }
@@ -499,10 +499,22 @@ fn sheet(
         let above = scene.vertices[start + (rows - 2) * n + c].slope;
         scene.vertices[start + (rows - 1) * n + c].slope = above;
     }
+    dress(scene, cut, start, rows, &cols, |r, c| run[c].2[r]);
+}
+
+/// Turns the slopes of a sheet outward and lays the paint on it: across by where it lies round the head.
+fn dress(
+    scene: &mut Scene,
+    cut: &Hairdo,
+    start: usize,
+    rows: usize,
+    cols: &[f64],
+    out: impl Fn(usize, usize) -> V3,
+) {
     for (i, vertex) in scene.vertices[start..].iter_mut().enumerate() {
         let (r, c) = ((i / cols.len()).min(rows - 1), i % cols.len());
         // a sheet that does not go all round has no inside to tell its outside by
-        if dot(vertex.slope.map(f64::from), run[c].2[r]) < 0.0 {
+        if dot(vertex.slope.map(f64::from), out(r, c)) < 0.0 {
             vertex.slope = vertex.slope.map(|x| -x);
         }
         let (round, share) = (cols[c] * RAD * 0.36 / BUNDLE, r as f64 / (rows - 1) as f64);
@@ -517,6 +529,101 @@ fn sheet(
             [round, PLAIN + share]
         };
         vertex.on = on.map(|x| x as f32);
+    }
+}
+
+/// The same ways as ropes: one strip for each rope of the paint, cut where two ropes meet, so that each ends by
+/// itself, rounded and at a length of its own, and they part in their lower third.
+fn ropes(scene: &mut Scene, b: &Build, run: &[&Way], rows: usize, cut: &Hairdo, thick: f64) {
+    let h = b.k.m.h;
+    let far = clamp(cut.ropes, 0.0, 1.0);
+    // degrees round the head to a rope of the paint
+    let period = ROPE * clamp(cut.lock, 0.02, 0.09) / 0.05 * BUNDLE / (0.36 * RAD);
+    let step_round = 360.0 / ROUND as f64;
+    let [from, to] = [run[0].0, run[0].0 + step_round * (run.len() - 1) as f64];
+    // the place and the way outward at an angle round the head and a share of the way down
+    let at = |turn: f64, share: f64| {
+        let f = clamp((turn - from) / step_round, 0.0, (run.len() - 1) as f64);
+        let i = (f as usize).min(run.len() - 2);
+        let g = clamp(share, 0.0, 1.0) * (rows - 1) as f64;
+        let r = (g as usize).min(rows - 2);
+        let mix_at = |of: fn(&Way) -> &Vec<V3>| {
+            let (a, c) = (of(run[i]), of(run[i + 1]));
+            mixv(
+                mixv(a[r], a[r + 1], g - r as f64),
+                mixv(c[r], c[r + 1], g - r as f64),
+                f - i as f64,
+            )
+        };
+        (mix_at(|w| &w.1), unit(mix_at(|w| &w.2)))
+    };
+    // thin ropes are many: each is drawn with fewer places, or they would cost more than all the rest
+    let (across, drawn): (&[f64], usize) = if period > 10.0 {
+        (&[-1.0, -0.7, 0.0, 0.7, 1.0], rows)
+    } else {
+        (&[-0.85, 0.0, 0.85], rows.min(8))
+    };
+    // and the thinnest go two to a strip, cut where two ropes of the paint meet all the same
+    let period = period * (5.5 / period).ceil().max(1.0);
+    for k in (from / period).floor() as i64..=(to / period).floor() as i64 {
+        let [lo, hi] = [
+            (k as f64 * period).max(from),
+            ((k + 1) as f64 * period).min(to),
+        ];
+        if hi - lo < 0.2 * period {
+            continue;
+        }
+        let (middle, half) = (0.5 * (lo + hi), 0.5 * (hi - lo));
+        let own = |n: f64| hash(k as f64 * 7.919 + n);
+        let long = (arc(&(0..rows)
+            .map(|r| at(middle, r as f64 / (rows - 1) as f64).0)
+            .collect::<Vec<_>>())
+            / h)
+            .max(SHORT);
+        // shorter by a few hundredths of a head height, one rope more than another
+        let end = 1.0 - far * 0.1 * own(3.3) / long;
+        // half the width of the rope, by which its end is rounded
+        let wide = half * RAD * 0.36;
+        let lasts: Vec<f64> = across
+            .iter()
+            .map(|x| end - far * 0.9 * wide * (1.0 - (1.0 - x * x).max(0.0).sqrt()) / long)
+            .collect();
+        // untidiness moves a rope as a whole
+        let aside = (own(0.7) - 0.5) * far * (0.02 + 0.025 * cut.messy.min(1.5)) * h;
+        let cols: Vec<f64> = across.iter().map(|x| middle + x * half).collect();
+        let mut shares: Vec<f64> = (0..drawn).map(|r| r as f64 / (drawn - 1) as f64).collect();
+        shares.push(1.0);
+        let sheet = Sheet {
+            rows_at: Some(shares),
+            cols_at: Some(cols.clone()),
+            a: [cols[0], cols[0] + 359.0],
+            ..Sheet::new(0.0, 0.0)
+        };
+        let mut angles = vec![0.0; (drawn + 1) * cols.len()];
+        let mut outs = vec![[0.0; 3]; (drawn + 1) * cols.len()];
+        let start = scene.surf("hair", b.mats.mane, &sheet, |_, _, r, c| {
+            let share = lasts[c] * r.min(drawn - 1) as f64 / (drawn - 1) as f64;
+            let turn = middle + across[c] * half * (1.0 - far * 0.3 * step(0.6, 1.0, share));
+            let (p, o) = at(turn, share);
+            angles[r * across.len() + c] = turn;
+            outs[r * across.len() + c] = o;
+            let p = add(p, mul(o, aside * share));
+            if r < drawn {
+                return p;
+            }
+            let up = unit(sub(at(turn, share - 0.1).0, p));
+            add(p, add(mul(o, -thick.min(0.03) * h), mul(up, 0.02 * h)))
+        });
+        let n = cols.len();
+        for c in 0..n {
+            let above = scene.vertices[start + (drawn - 2) * n + c].slope;
+            scene.vertices[start + (drawn - 1) * n + c].slope = above;
+        }
+        dress(scene, cut, start, drawn, &cols, |r, c| outs[r * n + c]);
+        // the paint lies by where each place is, not by its column
+        for (vertex, turn) in scene.vertices[start..].iter_mut().zip(&angles) {
+            vertex.on[0] = (turn * RAD * 0.36 / BUNDLE) as f32;
+        }
     }
 }
 
@@ -589,7 +696,12 @@ pub(super) fn sheets(scene: &mut Scene, b: &Build, cut: &Hairdo, hat: &Covered) 
     // on it would only open slits
     let combed = cut.gone >= 2.0 && cut.gone < 4.5 && cut.run != Run::Down;
     // nor may a sheet hang over a fade: what is left above it is the mass's
-    if around <= 0.45 && (cut.ends == Ends::Under || combed || cut.fade > 0.0) {
+    // under a plait round the head the hair hangs in one layer: a second would end in a ledge behind
+    if cut.tie == Tie::Crown {
+        rings.truncate(1);
+    }
+    let short_untidy = cut.long() <= 0.45 && cut.messy >= 1.0;
+    if around <= 0.45 && (cut.ends == Ends::Under || combed || cut.fade > 0.0) || short_untidy {
         rings.clear();
     }
     let coiled = ringlets(cut) && !covered;
@@ -723,7 +835,7 @@ fn lay(
             // long enough to get to the line
             long.max(zone * 0.6) * (1.0 + 0.6 * step(0.35, 0.55, zone))
         } else {
-            long * (0.93 + 0.14 * draw(0.0))
+            long * mix(0.93 + 0.14 * draw(0.0), 1.0, cut.ropes)
         };
         let own = Own {
             draw: &draw,
@@ -753,7 +865,7 @@ fn lay(
         if ring.outline {
             turn_end(skull, cut.ends, zone, &mut pts, &outs);
         }
-        ruffle(cut.messy, &draw, &mut pts, &outs);
+        ruffle(cut.messy * (1.0 - cut.ropes), &draw, &mut pts, &outs);
         // a curtain round a bald top lies in to the neck, and is shorter toward the ears
         if cut.gone >= 4.5 {
             for p in &mut pts {
@@ -787,13 +899,27 @@ fn lay(
         let end = even(&way, &outs, 2, 1.0).0[1];
         let broken = if over_another {
             // every lock of three ways ends at a height of its own, or the layers read as tiles
-            let own = hash((j / 3) as f64 * 1.37 + ring.layer * 7.1);
-            0.03 + 0.25 * own + 0.07 * step(0.32, 0.68, noise(x * 2.4 + 11.0, z * 2.4))
+            const LOCKS: [f64; 8] = [0.0, 0.75, 0.3, 1.0, 0.5, 0.9, 0.15, 0.6];
+            let own = LOCKS[(j / 3 + 3 * ring.layer as usize) % 8];
+            0.03 + 0.2 * own + 0.07 * step(0.32, 0.68, noise(x * 2.4 + 11.0, z * 2.4))
         } else if cut.gone >= 4.5 {
             0.04 + 0.2 * hash((j / 3) as f64 * 1.37)
         } else {
             ring.jag * short
         };
+        let mut broken = broken * (1.0 - cut.ropes);
+        // untidy hair that slides out over a shoulder would stick out there as a tip: it ends before that
+        if cut.messy > 1.0 && !top {
+            let o = b.at(0.0, 0.0, 0.0);
+            let off = |p: &V3, axis: usize| dot(sub(*p, o), b.k.f.head[axis]) / h;
+            if let Some(k) = way
+                .iter()
+                .position(|p| off(p, 1) < -0.42 && off(p, 0).abs() > 0.4)
+            {
+                let share = arc(&way[..=k]) / arc(&way).max(1e-6);
+                broken = broken.max(1.0 - share);
+            }
+        }
         let (pts, outs) = even(&way, &outs, rows, 1.0 - broken);
         ways.push(Some((turn, pts, outs, end)));
     }
@@ -826,7 +952,11 @@ fn lay(
                 } else {
                     0.055
                 };
-                sheet(scene, b, &run, rows, cut, [parted, thick]);
+                if cut.ropes > 0.0 {
+                    ropes(scene, b, &run, rows, cut, thick);
+                } else {
+                    sheet(scene, b, &run, rows, cut, [parted, thick]);
+                }
             }
             run.clear();
         }
@@ -1011,7 +1141,12 @@ pub(super) fn clumps(scene: &mut Scene, b: &Build, cut: &Hairdo, hat: &Covered) 
     // a calm cut has no clump of its own: one alone would be a stray lock
     // nor has short hair: on it a clump stands off as a flap
     let wanted = clamp((cut.messy - 0.1) * 25.0, 0.0, 11.0) * step(0.36, 0.6, cut.long());
-    let wanted = if wanted < 2.0 { 0.0 } else { wanted };
+    // what is twisted into ropes has no loose lock beside them
+    let wanted = if wanted < 2.0 || cut.ropes > 0.0 {
+        0.0
+    } else {
+        wanted
+    };
     let wide = 0.85 * cut.lock * (23.0 / wanted.max(8.0)).sqrt();
     let calm = Hairdo {
         messy: cut.messy * 0.5,
