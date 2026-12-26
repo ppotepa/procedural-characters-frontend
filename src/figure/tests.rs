@@ -300,6 +300,7 @@ fn measures_of_hair_and_beard_come_back_from_text() {
         salt: 0.7,
         ropes: 0.5,
         band: 0.03,
+        parting: 0.01,
         ..Cut::Bob.hairdo()
     };
     settings.person.whiskers = Whiskers {

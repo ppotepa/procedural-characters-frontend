@@ -175,6 +175,9 @@ pub struct Hairdo {
     /// A band of cloth or leather round the head over the hair, across the top of the brow: its width in head
     /// heights, 0 none.
     pub band: f64,
+    /// How wide the line of scalp along a parting is, in head heights: 0 none, the hair closes over it. Only hair
+    /// that is parted has one (`Run::Centre`, `Run::Side`).
+    pub parting: f64,
 }
 
 impl Hairdo {
@@ -200,6 +203,7 @@ impl Hairdo {
     pub const SHEEN: [f64; 2] = [0.0, 2.0];
     pub const TIPS: [f64; 2] = [0.0, 0.4];
     pub const BAND: [f64; 2] = [0.0, 0.07];
+    pub const PARTING: [f64; 2] = [0.0, 0.02];
 
     /// A full head of hair cropped to its roots: what every other hairdo is told apart from.
     pub const PLAIN: Hairdo = Hairdo {
@@ -238,6 +242,7 @@ impl Hairdo {
         salt: 0.0,
         ropes: 0.0,
         band: 0.0,
+        parting: 0.0,
     };
 
     /// Whether any of it is longer than its roots.
@@ -304,6 +309,7 @@ impl Hairdo {
             salt: m(self.salt, other.salt),
             ropes: m(self.ropes, other.ropes),
             band: m(self.band, other.band),
+            parting: m(self.parting, other.parting),
             ..*self
         }
     }

@@ -156,6 +156,7 @@ fn any_hairdo(d: &mut Draw) -> Hairdo {
         salt: d.of_range(share),
         ropes: d.of_range(share),
         band: d.of_range(Hairdo::BAND),
+        parting: d.of_range(Hairdo::PARTING),
     }
 }
 
@@ -332,6 +333,7 @@ fn ends_of_hair(row: Hairdo) -> Vec<(String, Hairdo)> {
         "salt" salt: Hairdo::SHARE;
         "ropes" ropes: Hairdo::SHARE;
         "band" band: Hairdo::BAND;
+        "parting" parting: Hairdo::PARTING;
     );
     all
 }
