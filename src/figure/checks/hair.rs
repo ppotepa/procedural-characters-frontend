@@ -489,14 +489,14 @@ fn not_mirrored(most: f64, made: bool) -> Vec<String> {
 #[test]
 fn the_other_side_is_nearly_the_mirror_image() {
     // as near as the sheets are to their own mirror image: they are laid by lot, the same way for both sides. The most
-    // now is 0.087 (LongSidePart, whose figure at side 1 is 0.093 off its own mirror image)
+    // now is 0.096 (SideBraid, which is worn to one side), then 0.088 (LongSwept)
     let over = not_mirrored(0.1, false);
     assert!(over.is_empty(), "{over:?}");
 }
 
 #[test]
-#[ignore = "the sheets are not mirrored: off by 0.040 head heights (Crop), 0.057 (Waves), 0.041 (SidePart), \
-            0.040 (madeSideSwept); a mirror image would be under 0.015"]
+#[ignore = "what is waved, untidy or worn to one side is not mirrored: off by 0.046 head heights (Waves), 0.081 \
+            (Tousled), 0.088 (LongSwept), 0.096 (SideBraid); the plain rows (Crop, SidePart) are mirror images, under 0.015"]
 fn the_other_side_is_the_mirror_image() {
     let over = not_mirrored(0.015, true);
     assert!(over.is_empty(), "{over:?}");

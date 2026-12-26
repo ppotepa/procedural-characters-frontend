@@ -96,21 +96,23 @@ pub struct Skull {
     points: Vec<V3>,
 }
 
+/// The columns of the skull, from behind round the face to behind: close together over the face, and the same on
+/// both sides of the head.
 fn longitudes() -> Vec<f64> {
-    let mut lons = Vec::new();
-    let mut l: f64 = -180.0;
+    let mut half = Vec::new();
+    let mut l: f64 = 0.0;
     while l < 180.0 {
-        lons.push(l);
-        l += if (l + 0.1).abs() < 30.0 {
+        l += if l < 30.0 {
             2.5
-        } else if l.abs() < 80.0 {
+        } else if l < 80.0 {
             5.0
         } else {
             10.0
         };
+        half.push(l);
     }
-    lons.push(180.0);
-    lons
+    let left = half.iter().rev().map(|l| -l);
+    left.chain([0.0]).chain(half.iter().copied()).collect()
 }
 
 impl Skull {
