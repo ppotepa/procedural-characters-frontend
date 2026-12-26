@@ -1,7 +1,7 @@
 //! Where hair grows on a head: the hairline of a cut, what is shaven of it, and how far the head has gone bald.
 use super::hair::{line, worn};
 use super::hairdo::{Hairdo, Shave};
-use super::math::{clamp, mix, step, RAD};
+use super::math::{clamp, mix, noise, step, RAD};
 use super::person::Person;
 
 /// The skin under the hair: where it shows roots, and how much of the skin is seen through them.
@@ -113,6 +113,9 @@ fn within(low: f64, high: Option<f64>, bald: f64, d: f64, lat: f64) -> f64 {
             .min(lat - low - back)
             .min(top - lat)
             .min(from_crown - spot);
+        // hair does not go in a ruled line: the edge of what is left is a little uneven
+        let uneven = noise(d * 0.11 + 7.0, lat * 0.11) - 0.5;
+        edge += 9.0 * uneven * step(0.0, 2.0, bald) * (1.0 - step(0.0, 12.0, edge.abs()));
     }
     edge
 }

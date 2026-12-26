@@ -1,7 +1,7 @@
 //! The mass of the hair on the skull: how far it stands off, where it is parted, and how its strands are painted
 //! along the way it is combed.
 use super::build::{blend, Build};
-use super::clump::{BRISTLE, BUNDLE, CAP, COIL, CURL, SPAN};
+use super::clump::{BRISTLE, BUNDLE, CAP, COIL, CURL, ROPE, SPAN};
 use super::hair::{free, tied, Hairline};
 use super::hairdo::{Hairdo, Run, Shave};
 use super::hats::{self, Covered};
@@ -18,7 +18,7 @@ const MIDDLE: V3 = [0.0, 0.1, -0.032];
 /// `stand` with bristles.
 const CURLED: f64 = 0.35;
 const COILED: f64 = 0.75;
-const BRISTLY: f64 = 0.5;
+const BRISTLY: f64 = 0.85;
 
 /// The way out of the head at a longitude and a latitude.
 fn way(lon: f64, lat: f64) -> V3 {
@@ -75,8 +75,8 @@ fn spikes(u: V3) -> f64 {
         let r = (1.0 - y * y).sqrt();
         let tip = [r * a.cos(), y, r * a.sin()];
         let off = clamp(dot(u, tip), -1.0, 1.0).acos() / RAD;
-        let near = (1.0 - off / 21.0).max(0.0);
-        top = top.max(near.powf(1.4) * (0.6 + 0.4 * hash(f64::from(i) + 2.5)));
+        let near = (1.0 - off / 24.0).max(0.0);
+        top = top.max(near.powf(2.0) * (0.6 + 0.4 * hash(f64::from(i) + 2.5)));
     }
     top
 }
@@ -111,7 +111,9 @@ pub(super) fn depth(cut: &Hairdo, cover: Option<Hairline>, lon: f64, lat: f64) -
     let mut out = off;
     let points = stand * spiky(cut);
     if points > 0.0 {
-        out *= 1.0 + points * (2.2 * spikes(u) - 0.45);
+        // worn to the other side, the points are the mirror image
+        let other = if cut.side < 0.0 { -1.0 } else { 1.0 };
+        out *= 1.0 + points * (3.0 * spikes([u[0] * other, u[1], u[2]]) - 0.45);
     }
     let curl = clamp(cut.curl, 0.0, 1.0);
     if curl > 0.0 {
@@ -146,6 +148,14 @@ pub(super) fn depth(cut: &Hairdo, cover: Option<Hairline>, lon: f64, lat: f64) -
             faded
         }
     };
+    // where hair has gone the mass thins out to the bare skin, with no step round the patch
+    let rise = if cut.gone > 0.0 && !covered {
+        let full = Hairdo { gone: 0.0, ..*cut };
+        let bare = step(0.0, 6.0, inside(&full, d, lat) - inside(cut, d, lat));
+        mix(rise, rise * step(0.0, 18.0, edge), bare)
+    } else {
+        rise
+    };
     -0.002 + (out.max(0.01) + 0.002) * rise
 }
 
@@ -166,7 +176,8 @@ fn thickness(cut: &Hairdo, covered: bool, d: f64, lat: f64) -> f64 {
     } else {
         clamp(cut.stand, 0.0, 1.0)
     };
-    mix(lying(cut, covered, long, lat), upright(long), stand).max(0.012)
+    // half brushed up, hair leans: it stands off the head far less than all of it on end would
+    mix(lying(cut, covered, long, lat), upright(long), stand * stand).max(0.012)
 }
 
 /// The latitude of every point of the grid, and whether it was moved onto the line of a shave: the point of each
@@ -221,9 +232,13 @@ fn grain(cut: &Hairdo) -> Option<f64> {
     } else if cut.curl > CURLED {
         Some(CURL)
     } else {
-        (cut.stand > BRISTLY).then_some(BRISTLE)
+        // hair brushed up at a slant, or drawn into points, shows its strands
+        (cut.stand > BRISTLY && spiky(cut) < 0.5).then_some(BRISTLE)
     }
 }
+
+/// Where hair that nothing ties is said to be gathered.
+const LOOSE: V3 = [0.0, 0.0, -0.47];
 
 /// A place on the head as `COIL`, `CURL` and `BRISTLE` are painted: laid out flat from the crown, on a head as large as
 /// the mass is `thick`. Where the mass goes down to its edge (`drop` under its full thickness) the way goes on, so that
@@ -261,7 +276,28 @@ fn cap_on(cut: &Hairdo, p: V3, lon: f64, lat: f64, deep: f64) -> [f64; 2] {
     let (p, lon) = ([p[0] * mirror, p[1], p[2]], lon * mirror);
     let down = clamp((90.0 - lat) / 130.0, 0.0, 1.0);
     let per = 1.0 / BUNDLE;
+    // rows of rope: a whole and even number of them round, so that no half row is left where the count closes
+    let ropes = cut.ropes > 0.0;
+    let wide = ROPE * clamp(cut.lock, 0.02, 0.09) / 0.05;
+    let rows = |angle: f64, k: f64| {
+        let turn = 2.0 * std::f64::consts::PI;
+        let many = (turn * k * per / wide / 2.0).round() * 2.0;
+        angle / turn * many * wide
+    };
     match cut.run {
+        // loose rows lie side by side over the head, from the brow to the nape: the points they would meet in are
+        // before the face and in the neck, where no hair is
+        Run::Back | Run::Forward if ropes && gathered(cut) == LOOSE => {
+            let (from, to) = ([0.0, -0.12, 0.45], [0.0, -0.45, -0.3]);
+            let axis = unit(sub(to, from));
+            let q = sub(p, from);
+            let far = dot(q, axis);
+            let off = sub(q, mul(axis, far));
+            let up = unit(sub([0.0, 1.0, 0.0], mul(axis, axis[1])));
+            let roll = dot(off, cross(up, axis)).atan2(dot(off, up));
+            let share = clamp((0.45 - p[2]) / 0.9, 0.0, 1.0);
+            [rows(roll, 0.32), CAP + share]
+        }
         Run::Back => {
             // from the brow to where it is gathered: round the line between the two
             let (from, to) = ([0.0, 0.14, 0.42], gathered(cut));
@@ -273,7 +309,12 @@ fn cap_on(cut: &Hairdo, p: V3, lon: f64, lat: f64, deep: f64) -> [f64; 2] {
             let side = cross(up, axis);
             let roll = dot(off, side).atan2(dot(off, up));
             let share = clamp(far / len(sub(to, from)), 0.0, 1.0);
-            [roll * 0.32 * per, CAP + share]
+            let across = if ropes {
+                rows(roll, 0.32)
+            } else {
+                roll * 0.32 * per
+            };
+            [across, CAP + share]
         }
         Run::Centre | Run::Side => {
             // away from the parting on both sides, and round its ends as round a crown
@@ -288,8 +329,11 @@ fn cap_on(cut: &Hairdo, p: V3, lon: f64, lat: f64, deep: f64) -> [f64; 2] {
             } else {
                 r * quarter + (z - back)
             };
-            [if dx >= 0.0 { s } else { -s } * per, CAP + down]
+            // rows of rope start at the parting on both sides alike
+            let s = if dx >= 0.0 || ropes { s } else { -s };
+            [s * per, CAP + down]
         }
+        Run::Down | Run::Forward if ropes => [rows(lon * RAD, 0.36), CAP + down],
         Run::Down | Run::Forward => [lon * RAD * 0.36 * per, CAP + down],
     }
 }
