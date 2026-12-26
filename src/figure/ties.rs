@@ -4,9 +4,9 @@ use super::build::Build;
 use super::cap::depth;
 use super::cloth::smooth_path;
 use super::clump::{clump, Shape, BUNDLE, PLAIN, ROPE};
-use super::hair::{free, place};
+use super::hair::{free, place, Hairline};
 use super::hairdo::{Hairdo, Tie};
-use super::hats;
+use super::hats::{self, Covered};
 use super::math::{add, app, clamp, cross, dot, len, mix, mixv, mul, step, sub, unit, RAD, V3};
 use super::person::Carry;
 use super::scalp::{inside, low};
@@ -20,6 +20,11 @@ const FRONT_UNDER: f64 = 25.0;
 const SIDE_UNDER: f64 = 40.0;
 /// Every way is laid this long and then cut to what hangs, so that its length changes nothing but where it ends.
 const LAID: f64 = 2.2;
+/// How low on the back of the head a knot may be laid under a hat, and a knot over an ear.
+const LOWEST_KNOT: f64 = -28.0;
+const LOWEST_SIDE_KNOT: f64 = 10.0;
+/// The longitude of the two sides of the nape, where a pair comes out from under a hat.
+const NAPE: f64 = 150.0;
 
 /// Whether what is tied hangs from behind the ear over a shoulder to the front.
 fn to_front(cut: &Hairdo) -> bool {
@@ -107,18 +112,45 @@ fn surface(b: &Build, cut: &Hairdo, at: At) -> V3 {
     [p[0] * k, 0.1 + (p[1] - 0.1) * k, (p[2] + 0.032) * k - 0.032]
 }
 
-/// Whether a cut is tied so high that a hat leaves no room for it.
-pub(super) fn high(cut: &Hairdo) -> bool {
-    let at = own(cut).at;
-    match cut.tie {
-        // what sits over the ear or stands off the side has no room under anything
-        Tie::Crown | Tie::HalfBun | Tie::SideKnot => true,
-        Tie::Tail | Tie::BoundTail | Tie::Tails | Tie::HalfTail => at >= 30.0,
-        Tie::SideTail => at >= SIDE_UNDER,
-        Tie::Bun | Tie::Buns => at >= 20.0,
-        Tie::Plait | Tie::Plaits => at >= 30.0,
-        _ => false,
+/// Where a tail or a plait of half the thickness `r` is tied under a hat that lies down to `cover`: where it was, or
+/// lower, so that it comes out from under the hat's lower edge and nothing of it lies on the hat.
+fn under(cover: Option<Hairline>, at: At, r: f64) -> At {
+    match cover {
+        Some(edge) => At {
+            lat: at.lat.min(edge(at.lon.abs()) - (3.0 + 90.0 * r)),
+            ..at
+        },
+        None => at,
     }
+}
+
+/// Where one of a pair goes under a hat that it has no room under where it was: toward its side of the nape, all the
+/// way once it has to come down far.
+fn to_nape(cover: Option<Hairline>, at: At, margin: f64, nape: f64) -> At {
+    let Some(edge) = cover else {
+        return at;
+    };
+    let d = at.lon.abs();
+    let down = (at.lat - (edge(d) - margin)).max(0.0);
+    let lon = mix(d, d.max(nape), step(0.0, 15.0, down));
+    At {
+        lon: if at.lon >= 0.0 { lon } else { -lon },
+        ..at
+    }
+}
+
+/// Where a knot of the size `size` is laid under a hat: where it was, or just under the hat's edge; none where the
+/// edge leaves no room over `lowest`. Which hat it is decides that alone, so a knot does not come and go with any
+/// measure but its size.
+fn knot_under(cover: Option<Hairline>, at: At, size: f64, lowest: f64) -> Option<At> {
+    let Some(edge) = cover else {
+        return Some(at);
+    };
+    let most = edge(at.lon.abs()) - 75.0 * size;
+    (most >= lowest).then_some(At {
+        lat: at.lat.min(most),
+        ..at
+    })
 }
 
 /// Where hair that is combed back is gathered: the place on an even skull that it is tied at.
@@ -1011,14 +1043,31 @@ fn temple_way(b: &Build, cut: &Hairdo, at: At, r: f64) -> Vec<V3> {
     Along::new(&as_far(&way, LAID)).even(45)
 }
 
+/// Where a plait before an ear begins under a hat: at the hat's edge if that is lower; none where the hat comes down
+/// past the hair before the ear.
+fn before_ear(cut: &Hairdo, at: At, cover: Option<Hairline>) -> Option<At> {
+    let Some(edge) = cover else {
+        return Some(at);
+    };
+    let d = at.lon.abs();
+    let most = edge(d) - 4.0;
+    (most >= low(cut, d) + 1.0).then_some(At {
+        lat: at.lat.min(most),
+        ..at
+    })
+}
+
 /// A thin plait from a temple, over the loose hair; none where no hair is rooted.
-fn temple_plait(scene: &mut Scene, b: &Build, cut: &Hairdo, at: At) {
+fn temple_plait(scene: &mut Scene, b: &Build, cut: &Hairdo, at: At, cover: Option<Hairline>) {
     let Own { long, thick, .. } = own(cut);
     // no lower than a little over the hairline, where there is hair to begin from
     let d = at.lon.abs();
     let at = At {
         lat: at.lat.max(low(cut, d) + 5.0).min(45.0),
         ..at
+    };
+    let Some(at) = before_ear(cut, at, cover) else {
+        return;
     };
     // thinner at the edge of what grows
     let grows = step(0.0, 5.0, inside(cut, d, at.lat));
@@ -1109,14 +1158,31 @@ fn front_way(b: &Build, cut: &Hairdo, at: At, r: f64) -> Vec<V3> {
 
 /// The plaits that hang. Down the back a plait falls by the same weight as a tail (`fall_way`); to the front it goes
 /// from behind the ear down over the shoulder.
-fn hanging_plait(scene: &mut Scene, b: &Build, cut: &Hairdo, at: At, r: f64, most: f64) {
+fn hanging_plait(
+    scene: &mut Scene,
+    b: &Build,
+    cut: &Hairdo,
+    at: At,
+    r: f64,
+    most: f64,
+    behind: bool,
+) {
     let long = own(cut).long * loaded(b);
     let front = to_front(cut);
-    let way = if front {
+    let mut way = if front {
         front_way(b, cut, at, r)
     } else {
         fall_way(b, cut, at, r, false).0
     };
+    // from under a hat the two hang behind the shoulders: farther back the lower they are, so that neither turns out
+    // at the nape
+    if behind && !front {
+        let root = way[0][1];
+        for q in &mut way {
+            let back = q[2].min(-0.4 - r);
+            q[2] = mix(q[2], back, step(root, root - 0.35, q[1]));
+        }
+    }
     // no more links than the plaits of one head may cost
     let lies = if front { Lies::Front } else { Lies::Back };
     let links = [r * 0.95 * loaded(b), most];
@@ -1148,7 +1214,7 @@ fn beside_head(b: &Build, y: f64, z: f64) -> f64 {
 
 /// A plait before an ear that hangs beside the cheek, turns and goes back up behind itself to where it began, where a
 /// band holds both its ends.
-fn looped(scene: &mut Scene, b: &Build, cut: &Hairdo, at: At) {
+fn looped(scene: &mut Scene, b: &Build, cut: &Hairdo, at: At, cover: Option<Hairline>) {
     let Own { long, thick, .. } = own(cut);
     let h = b.k.m.h;
     let d = at.lon.abs();
@@ -1157,6 +1223,9 @@ fn looped(scene: &mut Scene, b: &Build, cut: &Hairdo, at: At) {
     let at = At {
         lat: at.lat.max(low(cut, d) + 4.0).min(40.0),
         ..at
+    };
+    let Some(at) = before_ear(cut, at, cover) else {
+        return;
     };
     let grows = step(0.0, 5.0, inside(cut, d, at.lat));
     if grows < 0.3 {
@@ -1409,54 +1478,87 @@ fn headband(scene: &mut Scene, b: &Build, cut: &Hairdo) {
 }
 
 /// Lays what a cut is tied into.
-pub(super) fn tie_up(scene: &mut Scene, b: &Build, cut: &Hairdo, _knot_mat: usize) {
-    tied(scene, b, cut);
+pub(super) fn tie_up(scene: &mut Scene, b: &Build, cut: &Hairdo, _knot_mat: usize, hat: &Covered) {
+    tied(scene, b, cut, hat.cover);
     if cut.band > 0.0 && !hats::colored(b.who.person.hat) {
         headband(scene, b, cut);
     }
 }
 
-fn tied(scene: &mut Scene, b: &Build, cut: &Hairdo) {
+fn tied(scene: &mut Scene, b: &Build, cut: &Hairdo, cover: Option<Hairline>) {
     let Own { at, thick, .. } = own(cut);
     let places = places(cut);
+    // under a hat: a tail or a plait of the half thickness `r` begins at its edge
+    let low = |p: At, r: f64| under(cover, p, r * thick);
+    let knot_at =
+        |p: At, size: f64, lowest: f64| knot_under(cover, p, size * thick.powf(0.75), lowest);
     match cut.tie {
         Tie::None => {}
-        Tie::Tail | Tie::SideTail => tail(scene, b, cut, places[0], false, 40.0),
+        Tie::Tail | Tie::SideTail => tail(scene, b, cut, low(places[0], 0.104), false, 40.0),
         Tie::Tails => {
             let pair = Hairdo {
                 thick: thick * 0.88,
                 ..*cut
             };
             for (i, p) in places.into_iter().enumerate() {
-                tail(scene, b, &pair, p, false, 40.0 + 8.0 * i as f64);
+                let p = to_nape(cover, p, 3.0 + 90.0 * 0.092 * thick, 130.0);
+                tail(scene, b, &pair, low(p, 0.092), false, 40.0 + 8.0 * i as f64);
             }
         }
-        Tie::HalfTail => tail(scene, b, cut, places[0], true, 40.0),
-        Tie::BoundTail => bound_tail(scene, b, cut, places[0]),
-        Tie::Bun => knot(scene, b, cut, places[0], 0.165),
+        // the hair of a half tail or a half knot is all inside a hat
+        Tie::HalfTail => {
+            if cover.is_none() {
+                tail(scene, b, cut, places[0], true, 40.0);
+            }
+        }
+        Tie::BoundTail => bound_tail(scene, b, cut, low(places[0], 0.074)),
+        Tie::Bun => {
+            if let Some(p) = knot_at(places[0], 0.165, LOWEST_KNOT) {
+                knot(scene, b, cut, p, 0.165);
+            }
+        }
         Tie::Buns => {
             for p in places {
-                knot(scene, b, cut, p, 0.125);
+                let p = to_nape(cover, p, 75.0 * 0.125 * thick.powf(0.75), NAPE);
+                if let Some(p) = knot_at(p, 0.125, LOWEST_KNOT) {
+                    knot(scene, b, cut, p, 0.125);
+                }
             }
         }
-        Tie::HalfBun => knot(scene, b, cut, places[0], 0.155),
-        Tie::Plait | Tie::SidePlait => hanging_plait(scene, b, cut, places[0], 0.092 * thick, 28.0),
+        Tie::HalfBun => {
+            if cover.is_none() {
+                knot(scene, b, cut, places[0], 0.155);
+            }
+        }
+        Tie::Plait | Tie::SidePlait => {
+            let p = low(places[0], 0.092);
+            hanging_plait(scene, b, cut, p, 0.092 * thick, 28.0, false);
+        }
         Tie::Plaits => {
             for p in places {
-                hanging_plait(scene, b, cut, p, 0.076 * thick, 13.0);
+                let p = to_nape(cover, p, 3.0 + 90.0 * 0.076 * thick, NAPE);
+                let behind = cover.is_some();
+                hanging_plait(scene, b, cut, low(p, 0.076), 0.076 * thick, 13.0, behind);
             }
         }
         Tie::TemplePlaits => {
             for p in places {
-                temple_plait(scene, b, cut, p);
+                temple_plait(scene, b, cut, p, cover);
             }
         }
         Tie::Loops => {
             for p in places {
-                looped(scene, b, cut, p);
+                looped(scene, b, cut, p, cover);
             }
         }
-        Tie::SideKnot => side_knot(scene, b, cut, places[0]),
+        Tie::SideKnot => {
+            // over the ear: a hat that comes down there leaves it no room
+            if knot_at(places[0], 0.175, LOWEST_SIDE_KNOT).is_some_and(|p| p.lat == places[0].lat) {
+                side_knot(scene, b, cut, places[0]);
+            }
+        }
+        // a plait round the head lies where a hat does
+        Tie::Crown if cover.is_some() => {}
         Tie::Crown => {
             let lat = clamp(at, 25.0, 60.0);
             let path: Vec<V3> = (0..25)

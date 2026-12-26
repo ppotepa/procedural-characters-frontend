@@ -113,8 +113,6 @@ pub fn hair(scene: &mut Scene, b: &mut Build, hat: &Covered) {
         sheets::clumps(scene, b, &cut, hat);
         front::front(scene, b, &cut, hat);
     }
-    // what is tied high has no room under a hat
-    if !(hat.cover.is_some() && ties::high(&cut)) {
-        ties::tie_up(scene, b, &cut, ball);
-    }
+    // what is tied finds its own place under a hat
+    ties::tie_up(scene, b, &cut, ball, hat);
 }
