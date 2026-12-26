@@ -175,6 +175,15 @@ words!(
         TendrilCrown "tendrilCrown",
         OneSideShaven "oneSideShaven",
         OneSideBraid "oneSideBraid",
+        Loops "loops",
+        LongLoops "longLoops",
+        FringeLoops "fringeLoops",
+        SideKnot "sideKnot",
+        SideKnotAndEnd "sideKnotAndEnd",
+        BandLong "bandLong",
+        BandWaves "bandWaves",
+        BandBob "bandBob",
+        BandCrop "bandCrop",
     }
 );
 words!(

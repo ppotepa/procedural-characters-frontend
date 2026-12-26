@@ -422,6 +422,21 @@ pub(super) const fn row(cut: Cut) -> Option<Hairdo> {
             brow: 0.06,
             ..Hairdo::PLAIN
         },
+        Cut::BandCrop => Hairdo {
+            line: [42.0, 12.0, -26.0],
+            temples: 7.0,
+            top: 0.34,
+            sides: 0.34,
+            back: 0.34,
+            run: Run::Side,
+            messy: 0.3,
+            lock: 0.034,
+            ends: Ends::Line,
+            hem: Some(-0.06),
+            front: Front::Curtains,
+            band: 0.025,
+            ..Hairdo::PLAIN
+        },
         _ => return None,
     })
 }

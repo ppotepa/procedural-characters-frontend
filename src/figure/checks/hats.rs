@@ -408,24 +408,24 @@ const KNOWN_CUTS: [(&str, &str); 18] = [
     ),
     (
         "Coif lost",
-        "centrePart crownAndLong deepWaves fringeRinglets halfBun halfUp halfUpCurls halfUpFringe halfUpWaves \
-         highBraid highTail locks locksHalfUp long longCurls longCurtains longFringe longLayers longSidePart \
-         longSwept longSweptBack longWreath looseRinglets mane mullet recedingSwept ringlets shag shavenBraid \
-         shoulderFringe shoulderRinglets smallBraids sweptBack templePlaits templePlaitsMane \
-         templePlaitsWaves tendrilTail unkempt veryLong waves wild",
+        "bandLong bandWaves centrePart crownAndLong deepWaves fringeRinglets halfBun halfUp halfUpCurls \
+         halfUpFringe halfUpWaves highBraid highTail locks locksHalfUp long longCurls longCurtains longFringe \
+         longLayers longSidePart longSwept longSweptBack longWreath looseRinglets mane mullet recedingSwept \
+         ringlets shag shavenBraid shoulderFringe shoulderRinglets smallBraids sweptBack templePlaits \
+         templePlaitsMane templePlaitsWaves tendrilTail unkempt veryLong waves wild",
     ),
     (
         "Coif swallows",
-        "bowl braid earBuns fringeBraid fringeLowBun fringeTail halfUp locksHalfUp longBraid longTail \
-         looseLowBun lowBun lowTail lowTwinBraids midBun oneSideBraid ponytail rowBraidsTail shortPlait \
-         sideBraid stubTail templePlaitsMane tendrilBraid tendrilLowBun twinTails",
+        "bowl braid earBuns fringeBraid fringeLoops fringeLowBun fringeTail halfUp locksHalfUp longBraid \
+         longLoops longTail loops looseLowBun lowBun lowTail lowTwinBraids midBun oneSideBraid ponytail \
+         rowBraidsTail shortPlait sideBraid stubTail templePlaitsMane tendrilBraid tendrilLowBun twinTails",
     ),
     (
         "Coif through",
-        "braid earBuns fringeBraid fringeLowBun fringeTail halfUp locksHalfUp longBraid longTail \
-         longTwinBraids looseLowBun lowBun lowTwinBraids midBun oneSideBraid ponytail rowBraidsTail \
-         shortPlait shortTwinBraids sideBraid stubTail templePlaits templePlaitsMane templePlaitsShort \
-         templePlaitsWaves tendrilBraid tendrilLowBun twinTails",
+        "braid earBuns fringeBraid fringeLoops fringeLowBun fringeTail halfUp locksHalfUp longBraid longLoops \
+         longTail longTwinBraids loops looseLowBun lowBun lowTwinBraids midBun oneSideBraid ponytail \
+         rowBraidsTail shortPlait shortTwinBraids sideBraid stubTail templePlaits templePlaitsMane \
+         templePlaitsShort templePlaitsWaves tendrilBraid tendrilLowBun twinTails",
     ),
     (
         "FeltCap lost",
@@ -433,42 +433,43 @@ const KNOWN_CUTS: [(&str, &str); 18] = [
     ),
     (
         "Helmet lost",
-        "centrePart crownAndLong deepWaves fringeRinglets halfUp halfUpCurls halfUpFringe halfUpWaves \
-         highBraid highTail locks locksHalfUp long longCurls longCurtains longFringe longLayers longSidePart \
-         longSwept longSweptBack longWreath looseRinglets mane mullet recedingSwept ringlets shag shavenBraid \
-         shoulderFringe shoulderRinglets smallBraids sweptBack templePlaits templePlaitsMane \
+        "bandLong bandWaves centrePart crownAndLong deepWaves fringeRinglets halfUp halfUpCurls halfUpFringe \
+         halfUpWaves highBraid highTail locks locksHalfUp long longCurls longCurtains longFringe longLayers \
+         longSidePart longSwept longSweptBack longWreath looseRinglets mane mullet recedingSwept ringlets \
+         shag shavenBraid shoulderFringe shoulderRinglets smallBraids sweptBack templePlaits templePlaitsMane \
          templePlaitsWaves tendrilTail unkempt veryLong waves wild",
     ),
     (
         "Helmet swallows",
-        "earBuns fringeBraid fringeLowBun fringeTail halfUp locksHalfUp longBraid longTail looseLowBun \
-         lowTwinBraids midBun ponytail rowBraidsTail stubTail templePlaits templePlaitsMane templePlaitsShort \
-         templePlaitsWaves",
+        "earBuns fringeBraid fringeLoops fringeLowBun fringeTail halfUp locksHalfUp longBraid longLoops \
+         longTail loops looseLowBun lowTwinBraids midBun ponytail rowBraidsTail stubTail templePlaits \
+         templePlaitsMane templePlaitsShort templePlaitsWaves",
     ),
     (
         "Helmet through",
-        "braid earBuns fringeBraid fringeLowBun fringeTail halfUp locksHalfUp longBraid longTail \
-         longTwinBraids looseLowBun lowBun lowTwinBraids midBun ponytail rowBraidsTail shortPlait \
-         shortTwinBraids stubTail tendrilBraid tendrilLowBun twinTails",
+        "braid earBuns fringeBraid fringeLoops fringeLowBun fringeTail halfUp locksHalfUp longBraid longLoops \
+         longTail longTwinBraids loops looseLowBun lowBun lowTwinBraids midBun ponytail rowBraidsTail \
+         shortPlait shortTwinBraids stubTail tendrilBraid tendrilLowBun twinTails",
     ),
     (
         "Kerchief lost",
-        "centrePart crownAndLong deepWaves fringeRinglets halfUp halfUpCurls halfUpFringe halfUpWaves \
-         highBraid highTail locks locksHalfUp long longCurls longCurtains longFringe longLayers longSidePart \
-         longSwept longSweptBack longWreath looseRinglets mane mullet recedingSwept ringlets shag shavenBraid \
-         shoulderFringe shoulderRinglets smallBraids sweptBack templePlaits templePlaitsMane \
+        "bandLong bandWaves centrePart crownAndLong deepWaves fringeRinglets halfUp halfUpCurls halfUpFringe \
+         halfUpWaves highBraid highTail locks locksHalfUp long longCurls longCurtains longFringe longLayers \
+         longSidePart longSwept longSweptBack longWreath looseRinglets mane mullet recedingSwept ringlets \
+         shag shavenBraid shoulderFringe shoulderRinglets smallBraids sweptBack templePlaits templePlaitsMane \
          templePlaitsWaves tendrilTail unkempt veryLong waves wild",
     ),
     (
         "Kerchief swallows",
-        "angledBob bluntBob bob bowl braid crownAndWaves curledEnds curlyBob deepWaves earBuns flickBob \
-         fringeBob fringeLowBun fringeRinglets fringeTail fringeTwinBraids halfBun halfUp locks locksHalfUp \
-         long longBob longCurls longCurtains longFringe longLayers longSidePart longSwept longSweptBack \
-         longTail longTwinBraids looseLowBun looseRinglets lowBun lowTwinBraids mane midBun mopTop \
-         oneSideBraid pageboy pixie ponytail ringlets rowBraidsTail shag shortPlait shortTwinBraids \
-         shoulderFringe shoulderLocks shoulderRinglets sideBraid sideTail smallBraids sweptBack sweptPixie \
-         templePlaits templePlaitsMane templePlaitsShort templePlaitsWaves tendrilBraid tendrilLowBun tonsure \
-         twinBraids twinTails unkempt veryLong waves wavyBob wild",
+        "angledBob bandBob bandLong bandWaves bluntBob bob bowl braid crownAndWaves curledEnds curlyBob \
+         deepWaves earBuns flickBob fringeBob fringeLoops fringeLowBun fringeRinglets fringeTail \
+         fringeTwinBraids halfBun halfUp locks locksHalfUp long longBob longCurls longCurtains longFringe \
+         longLayers longLoops longSidePart longSwept longSweptBack longTail longTwinBraids loops looseLowBun \
+         looseRinglets lowBun lowTwinBraids mane midBun mopTop oneSideBraid pageboy pixie ponytail ringlets \
+         rowBraidsTail shag shortPlait shortTwinBraids shoulderFringe shoulderLocks shoulderRinglets \
+         sideBraid sideTail smallBraids sweptBack sweptPixie templePlaits templePlaitsMane templePlaitsShort \
+         templePlaitsWaves tendrilBraid tendrilLowBun tonsure twinBraids twinTails unkempt veryLong waves \
+         wavyBob wild",
     ),
     (
         "Kerchief through",
@@ -482,14 +483,14 @@ const KNOWN_CUTS: [(&str, &str); 18] = [
     ),
     (
         "KettleHat swallows",
-        "angledBob bluntBob bob centrePart crownAndLong crownAndWaves curledEnds curtains deepWaves flickBob \
-         fringeBob fringeRinglets fringeTwinBraids halfBun halfUp halfUpCurls halfUpFringe halfUpWaves locks \
-         locksHalfUp long longBob longCurls longCurtains longFringe longLayers longSidePart longSwept \
-         longSweptBack longTwinBraids longWreath looseRinglets lowTwinBraids mane mullet oneSideBraid pageboy \
-         pixie recedingSwept ringlets shag shortTwinBraids shoulderFringe shoulderLocks shoulderRinglets \
-         sideBraid smallBraids sweptBack sweptPixie templePlaits templePlaitsMane templePlaitsShort \
-         templePlaitsWaves thinOnTop twinBraids twinTails unkempt veryLong waves wavyBob widowsPeak wild \
-         wispy",
+        "angledBob bandBob bandLong bandWaves bluntBob bob centrePart crownAndLong crownAndWaves curledEnds \
+         curtains deepWaves flickBob fringeBob fringeRinglets fringeTwinBraids halfBun halfUp halfUpCurls \
+         halfUpFringe halfUpWaves locks locksHalfUp long longBob longCurls longCurtains longFringe longLayers \
+         longSidePart longSwept longSweptBack longTwinBraids longWreath looseRinglets lowTwinBraids mane \
+         mullet oneSideBraid pageboy pixie recedingSwept ringlets shag shortTwinBraids shoulderFringe \
+         shoulderLocks shoulderRinglets sideBraid smallBraids sweptBack sweptPixie templePlaits \
+         templePlaitsMane templePlaitsShort templePlaitsWaves thinOnTop twinBraids twinTails unkempt veryLong \
+         waves wavyBob widowsPeak wild wispy",
     ),
     (
         "KettleHat through",

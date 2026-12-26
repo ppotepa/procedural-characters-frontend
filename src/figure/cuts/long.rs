@@ -233,6 +233,32 @@ pub(super) const fn row(cut: Cut) -> Option<Hairdo> {
             ropes: 1.0,
             ..Hairdo::PLAIN
         },
+        Cut::BandLong => Hairdo {
+            line: [40.0, 2.0, -30.0],
+            top: 1.75,
+            sides: 1.75,
+            back: 1.75,
+            run: Run::Centre,
+            lift: 0.07,
+            fall: 1.0,
+            lock: 0.042,
+            band: 0.04,
+            ..Hairdo::PLAIN
+        },
+        Cut::BandWaves => Hairdo {
+            line: [38.0, 0.0, -30.0],
+            top: 1.25,
+            sides: 1.25,
+            back: 1.25,
+            run: Run::Side,
+            lift: 0.11,
+            fall: 1.0,
+            wave: 0.03,
+            turns: 1.79,
+            lock: 0.042,
+            band: 0.05,
+            ..Hairdo::PLAIN
+        },
         _ => return None,
     })
 }
