@@ -3,7 +3,7 @@ use super::build::{blend, Build};
 use super::math::{clamp, hash, noise, step, RAD};
 use super::person::{Brows, Eyes, Mouth, Rgb, Wound, WoundPart};
 use super::scene::{Drawing, Hit, Scene, Stuff};
-use super::skull::{nose_shape, NoseShape};
+use super::skull::{nose_shape, NoseShape, Skull};
 use super::style::EyeKind;
 use super::{beard, hair, state};
 
@@ -23,6 +23,7 @@ struct Paints {
     scalp: usize,
     stub: usize,
     under: usize,
+    tooth: usize,
     /// Cheeks hot with blood, and hollows under the eyes: only when felt.
     hot: Option<usize>,
     sunk: Option<usize>,
@@ -39,14 +40,20 @@ struct Face {
     eye: [f64; 3],
     /// How far from the middle, and how low, they stand.
     eye_at: [f64; 2],
-    /// Size of the iris, and how tall it is for its width.
-    iris: [f64; 2],
+    /// Half width and half height of the iris, its middle over the eye's, and what it is moved toward the nose.
+    iris: [f64; 4],
+    /// The light in the eye: its height over the eye's middle, its half width and half height.
+    glint: [f64; 3],
+    /// How far an eye reaches out beyond the old one: the brow and the lines at its corner move with it.
+    out: f64,
     /// The eyes are dots of this half width and half height.
     dots: Option<[f64; 2]>,
     /// How far large eyes push the brows up.
     lift: f64,
     /// Half width, fullness and curve of the mouth.
     mouth: [f64; 3],
+    /// How tall the band of teeth in an open mouth is.
+    teeth: f64,
     nose: NoseShape,
     /// Size of the nostrils; none under a very small nose.
     nostril: f64,
@@ -81,6 +88,44 @@ pub(super) fn lips(mouth: Mouth) -> [f64; 3] {
         Mouth::Smile => [0.145, 0.02, 0.03],
         Mouth::Stern => [0.14, 0.015, -0.025],
     }
+}
+
+/// The eyes by a person's measures, in head heights: the length of each opening and its height for that length, by the
+/// shape of the eyes. An opening is about 27 by 9.5 mm on a head of 23 cm.
+fn measured(eyes: Eyes) -> [f64; 2] {
+    let [long, high] = match eyes {
+        Eyes::Round => [0.96, 0.35],
+        Eyes::Almond => [1.02, 0.32],
+        Eyes::Narrow => [1.02, 0.28],
+        Eyes::Drooping => [1.0, 0.30],
+        Eyes::Wide => [1.02, 0.37],
+    };
+    [EYE_LONG * long, high]
+}
+/// The length of an eye's opening, and how far its middle stands from the middle of the face (61 mm between them).
+const EYE_LONG: f64 = 0.124;
+const EYE_APART: f64 = 0.135;
+/// Half the width of an iris: 11.7 mm across.
+const IRIS: f64 = 0.0253;
+/// How far the upper lid comes down over the iris: 2 mm.
+const LID_HIDES: f64 = 0.0086;
+/// Half the width of the plain mouth: 48 to 51 mm is 0.22 of the head of a woman and of a man alike.
+const MOUTH: f64 = 0.107;
+
+/// The longitude, in degrees, at which the skin at the height `y` stands `x` to the side of the middle. The face is
+/// painted by longitude, and a narrow jaw would make a narrow mouth of the same degrees.
+fn longitude(skull: &Skull, x: f64, y: f64) -> f64 {
+    let lat = clamp(2.0 * y, -1.0, 1.0).asin() / RAD;
+    let (mut near, mut far) = (0.0, 80.0);
+    for _ in 0..20 {
+        let mid = 0.5 * (near + far);
+        if skull.on(mid, lat)[0] < x {
+            near = mid;
+        } else {
+            far = mid;
+        }
+    }
+    near
 }
 
 /// The eyes are shut for a moment, now and then twice.
@@ -133,6 +178,8 @@ fn paints(scene: &mut Scene, b: &Build, mood: &state::FaceMood, thin: f64) -> Pa
         },
         stub: m(blend(c.skin, c.hair, 0.42), Stuff::Skin, 1.0),
         under: m(blend(c.skin, c.hair, 0.75), Stuff::Skin, 1.0),
+        // darker than the white of the eye: a row of teeth is in the shade of the lip
+        tooth: m(blend([0xf0, 0xdc, 0xb8], c.skin, 0.2), Stuff::Cloth, 1.45),
         hot: (mood.flush > 0.2).then(|| {
             let red = blend(c.skin, [0xc2, 0x34, 0x2c], 0.18 + 0.3 * mood.flush);
             m(red, Stuff::Skin, 1.0)
@@ -166,6 +213,58 @@ pub fn drawing(scene: &mut Scene, b: &Build, mood: &state::FaceMood) -> Drawing 
         .iter()
         .filter(|_| style.feeling != 0.0)
         .filter(|w| matches!(w.part, WoundPart::Face | WoundPart::Head));
+    // the eyes and the mouth by a person's measures; at 0 of a measure the face is painted as before it
+    let (young, old) = (person.young(), step(50.0, 80.0, person.age));
+    let mix = |a: f64, b: f64, t: f64| a + (b - a) * t;
+    let level = -0.022 - style.eye_low;
+    let [long, high] = measured(person.eyes);
+    let long = long * style.eye_size * (1.0 + 0.1 * young);
+    let height = long * high * style.eye_tall * (1.0 + 0.12 * young) * (1.0 - 0.08 * old);
+    let middle = EYE_APART * (1.0 + 0.5 * (style.eye_size - 1.0).max(0.0));
+    let [inner, outer] = [-0.5, 0.5].map(|s| longitude(&b.skull, middle + s * long, level) * 0.007);
+    // dots are no eyes of a person's measures
+    let dotted = style.eye_kind == EyeKind::Dots;
+    let norm = if dotted { 0.0 } else { style.eye_norm };
+    // large eyes stand further apart
+    let was = 0.168 + 0.8 * (half[0] - 0.125).max(0.0);
+    let apart = mix(was, 0.5 * (inner + outer), norm);
+    let across = 0.5 * (outer - inner);
+    let eye = [
+        mix(half[0], across, norm),
+        mix(half[1], height / 1.3, norm),
+        tilt,
+    ];
+    // the iris: by the measure it is round on the face, and so wider in degrees than it is tall
+    let size = style.iris;
+    let tallness = style.eye_tall.max(1.0);
+    let radius = IRIS * style.iris * (1.0 + 0.1 * young);
+    let wide_by = across / (0.5 * long);
+    let round = style.iris_norm;
+    let low = 0.7 * eye[1] + LID_HIDES - radius;
+    let iris = [
+        mix(0.043 * size, radius * wide_by, round),
+        mix(0.043 * size * tallness, radius, round),
+        mix(0.003, low, round),
+        mix(0.002, 0.0, round),
+    ];
+    let glint = [
+        mix(0.02 * size * tallness, low + 0.2 * radius, round),
+        mix(0.013 * size, 0.3 * radius * wide_by, round),
+        mix(0.013 * size, 0.3 * radius, round),
+    ];
+    let [mouth_wide, full, curve] = lips(person.mouth);
+    // beside the plain mouth the others are wider or narrower by a little, as mouths are
+    let width = MOUTH * (1.0 + 0.8 * (mouth_wide / 0.135 - 1.0)) * (1.0 - 0.1 * young);
+    // measured at the height of its corners, which a smile lifts to where the face is wider
+    let corners = -0.327 + 1.15 * curve * style.mouth_size * 1.25;
+    let measured_wide = longitude(&b.skull, width * style.mouth_size, corners) * 0.007;
+    // the lips stay as full as they were at the game's former mouth, a quarter over the plain one
+    let fuller = 1.0 + 0.25 * style.mouth_norm;
+    let mouth = [
+        mix(mouth_wide * style.mouth_size, measured_wide, style.mouth_norm),
+        full * style.mouth_size * fuller * (1.0 - 0.2 * old * style.mouth_norm),
+        curve * style.mouth_size * fuller,
+    ];
     let face = Face {
         paints: paints(scene, b, mood, scalp.thin),
         scalp,
@@ -174,16 +273,18 @@ pub fn drawing(scene: &mut Scene, b: &Build, mood: &state::FaceMood) -> Drawing 
             clamp(eyes[0] * 0.06, -0.026, 0.026),
             clamp(eyes[1] * 0.05, -0.014, 0.014),
         ],
-        eye: [half[0], half[1], tilt],
-        // large eyes stand further apart
-        eye_at: [0.168 + 0.8 * (half[0] - 0.125).max(0.0), style.eye_low],
-        iris: [style.iris, style.eye_tall.max(1.0)],
-        dots: (style.eye_kind == EyeKind::Dots).then(|| {
+        eye,
+        eye_at: [apart, style.eye_low],
+        iris,
+        glint,
+        out: (apart + eye[0] - was - half[0]).max(0.0),
+        dots: dotted.then(|| {
             let q = style.eye_size * 0.036;
             [q, q * 1.45 * style.eye_tall * open]
         }),
-        lift: (half[1] - 0.076).max(0.0),
-        mouth: lips(person.mouth).map(|x| x * style.mouth_size),
+        lift: (eye[1] - 0.076).max(0.0),
+        mouth,
+        teeth: 0.02 * style.teeth,
         nose: nose_shape(person.nose),
         nostril: if style.nose_size > 0.45 {
             style.nose_size.min(1.2)
@@ -297,7 +398,7 @@ impl Face {
     fn eyes(&self, at: Spot, h: &mut Hit) -> bool {
         let p = &self.paints;
         let ([ea, eb, tilt], [look_x, look_y]) = (self.eye, self.look);
-        let ([apart, down], [size, high]) = (self.eye_at, self.iris);
+        let ([apart, down], [rx, ry, iy, inset]) = (self.eye_at, self.iris);
         let side = if at.x < 0.0 { -look_x } else { look_x };
         let dx = at.ax - apart;
         let dy = at.y + 0.022 + down - tilt * dx;
@@ -323,23 +424,29 @@ impl Face {
                 return true;
             }
         } else if dy < up && dy > lo {
-            let r = (at.ax - apart + 0.002 - side).hypot((dy - 0.003 - look_y) / high) / size;
+            let r = ((at.ax - apart + inset - side) / rx).hypot((dy - iy - look_y) / ry);
+            let [gy, gx, gr] = self.glint;
             let shine = if at.x < 0.0 {
-                -apart - 0.014 * size
+                -apart - 0.33 * rx
             } else {
-                apart - 0.018 * size
+                apart - 0.42 * rx
             };
-            let g = (at.x - shine - look_x).hypot(dy - 0.02 * size * high - look_y) / size;
-            h.light = if dy > up - 0.016 { -0.22 } else { 0.0 };
-            if g < 0.013 {
+            let g = ((at.x - shine - look_x) / gx).hypot((dy - gy - look_y) / gr);
+            // the lid shades the top of the eye, a narrower strip of a lower one
+            h.light = if dy > up - 0.016 * (eb / 0.045).min(1.0) {
+                -0.22
+            } else {
+                0.0
+            };
+            if g < 1.0 {
                 h.mat = p.glint;
                 h.light = 0.5;
-            } else if r < 0.021 {
+            } else if r < 0.49 {
                 h.mat = p.pupil;
                 h.light = -0.1;
-            } else if r < 0.043 {
+            } else if r < 1.0 {
                 h.mat = p.iris;
-                h.light += 0.14 - r * 2.0 + if dy < 0.0 { 0.12 } else { 0.0 };
+                h.light += 0.14 - r * 0.086 + if dy < iy { 0.12 } else { 0.0 };
             } else {
                 h.mat = p.white;
             }
@@ -387,7 +494,7 @@ impl Face {
         let stern = if self.stern { (ax - 0.16) * 0.35 } else { 0.0 };
         let own = &self.brows;
         // the two ends of a brow; between two that meet the line runs level over the nose
-        let (inner, outer) = (own.apart, 0.07 + 0.192 * own.long);
+        let (inner, outer) = (own.apart, 0.07 + 0.192 * own.long + self.out);
         let along = ax.max(0.07);
         let by = y - 0.08 + self.eye_at[1]
             - 1.4 * self.lift
@@ -462,6 +569,13 @@ impl Face {
                 h.light -= 0.26;
             } else {
                 h.mat = p.dark;
+                // the upper teeth, under the lip, once the mouth is open wide enough to hold them and some dark;
+                // its middle decides for all of it, so that no lone tooth shows while it opens
+                let widest = 0.004 + 0.045 * self.open.min(1.0);
+                if self.teeth > 0.0 && widest > 1.2 * self.teeth && my > gap - self.teeth && ax < 0.62 * wd {
+                    h.mat = p.tooth;
+                    h.light += 0.12;
+                }
             }
             return true;
         }
@@ -543,7 +657,11 @@ impl Face {
         if fold.abs() < 0.009 && y < ny + 0.02 && y > -0.36 {
             h.light -= 0.24 * old;
         }
-        if ax > 0.26 && ax < 0.33 && ((y + 0.025).abs() - (ax - 0.25) * 0.45).abs() < 0.006 {
+        let corner = ax - self.out;
+        if corner > 0.26
+            && corner < 0.33
+            && ((y + 0.025).abs() - (corner - 0.25) * 0.45).abs() < 0.006
+        {
             h.light -= 0.18 * old;
         }
     }
@@ -576,5 +694,160 @@ impl Face {
             h.mat = self.paints.under;
         }
         h.light += (n - 0.5) * 0.2 - 0.14 * dense;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::actor::{Action, Actor};
+    use super::super::math::RAD;
+    use super::super::person::{Eyes, Feelings, Mouth, Person};
+    use super::super::scene::{Hit, Scene, Stuff};
+    use super::super::skull::Skull;
+    use super::super::style::Style;
+    use super::super::{build_figure, Seen};
+
+    /// The game's style, as far as the head goes.
+    const STYLE: Style = Style {
+        heads: 7.5,
+        relief: 1.1,
+        eye_size: 1.0,
+        ..Style::PLAIN
+    };
+
+    /// The materials of a face are told apart by their weight and stuff.
+    const WHITE: (f32, Stuff) = (1.5, Stuff::Skin);
+    const IRIS: (f32, Stuff) = (2.2, Stuff::Leather);
+    const PUPIL: (f32, Stuff) = (2.0, Stuff::Leather);
+    const GLINT: (f32, Stuff) = (1.2, Stuff::Cloth);
+    const LIP: (f32, Stuff) = (1.7, Stuff::Skin);
+    const TOOTH: (f32, Stuff) = (1.45, Stuff::Cloth);
+    const EYE: [(f32, Stuff); 4] = [WHITE, IRIS, PUPIL, GLINT];
+
+    /// A point of the face: across and up in head heights as seen from the front, and what is painted there.
+    type Point = (f64, f64, (f32, Stuff));
+
+    /// The face painted on the head of a person, read point by point from the front.
+    fn face(person: &Person, open: bool) -> Vec<Point> {
+        let feel = Feelings::default();
+        let mut one = Actor::new(&STYLE, person, &feel, Action::Idle);
+        one.talk = open;
+        let mut scene = Scene::new(0.8);
+        // a moment with the eyes open and, of one who speaks, the mouth wide open
+        let clock = if open { 0.18 } else { 0.0 };
+        build_figure(&mut scene, &one, clock, &Seen::default());
+        let part = scene.parts.iter().position(|p| p == "head");
+        let skin = scene
+            .triangles
+            .iter()
+            .filter(|t| Some(t.part as usize) == part)
+            .find_map(|t| scene.materials[t.mat as usize].drawing.as_ref())
+            .expect("a face is painted on the head");
+        let skull = Skull::new(person, &STYLE);
+        let mut all = Vec::new();
+        for j in -440..60 {
+            for i in -320..=320 {
+                let (u, y) = (f64::from(i) * 0.125, f64::from(j) * 0.001);
+                let mut hit = Hit {
+                    mat: usize::MAX,
+                    light: 0.0,
+                };
+                skin(u, y, &mut hit);
+                if let Some(m) = scene.materials.get(hit.mat) {
+                    let x = skull.on(u, (2.0 * y).asin() / RAD)[0];
+                    all.push((x, y, (m.weight, m.stuff)));
+                }
+            }
+        }
+        all
+    }
+
+    /// From, to, bottom and top of the points of some materials.
+    fn bounds(face: &[Point], of: &[(f32, Stuff)], left: bool) -> [f64; 4] {
+        let mut b = [f64::MAX, f64::MIN, f64::MAX, f64::MIN];
+        for &(x, y, m) in face {
+            if of.contains(&m) && (left || x > 0.0) {
+                b = [b[0].min(x), b[1].max(x), b[2].min(y), b[3].max(y)];
+            }
+        }
+        assert!(b[0] <= b[1], "nothing of {of:?}");
+        b
+    }
+
+    fn people() -> impl Iterator<Item = Person> {
+        [(8.0, 1.0), (30.0, 0.905), (30.0, 1.07), (70.0, 1.0)]
+            .into_iter()
+            .map(|(age, jawline)| Person {
+                age,
+                jawline,
+                ..Person::PLAIN
+            })
+    }
+
+    #[test]
+    fn an_eye_is_a_third_as_tall_as_it_is_long() {
+        for person in people() {
+            for &eyes in Eyes::ALL {
+                let [x0, x1, y0, y1] = bounds(&face(&Person { eyes, ..person }, false), &EYE, false);
+                let share = (y1 - y0) / (x1 - x0);
+                let (age, long) = (person.age, x1 - x0);
+                assert!(
+                    (0.24..=0.45).contains(&share),
+                    "{eyes:?} at {age}: {share:.2}"
+                );
+                // in heights of the head: 24 to 33 mm on one of 23 cm, and most in a child's small head
+                assert!(
+                    (0.105..=0.145).contains(&long),
+                    "{eyes:?} at {age}: {long:.3}"
+                );
+                let apart = x0 + x1;
+                assert!(
+                    (0.25..=0.29).contains(&apart),
+                    "{eyes:?} at {age}: apart {apart:.3}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn white_shows_on_both_sides_of_an_iris_and_the_lid_lies_over_it() {
+        for person in people() {
+            let face = face(&person, false);
+            let [x0, x1, _, y1] = bounds(&face, &[IRIS, PUPIL, GLINT], false);
+            let [w0, w1, _, top] = bounds(&face, &EYE, false);
+            let share = (x1 - x0) / (w1 - w0);
+            assert!(
+                (0.36..=0.52).contains(&share),
+                "at {}: {share:.2}",
+                person.age
+            );
+            assert!(x0 - w0 > 0.02 && w1 - x1 > 0.02, "at {}", person.age);
+            // the lid ends the iris from above: it rounds no top of its own
+            assert!((top - y1).abs() < 0.004, "at {}", person.age);
+        }
+    }
+
+    #[test]
+    fn a_mouth_is_as_wide_as_a_persons() {
+        for person in people() {
+            for (mouth, range) in [(Mouth::Plain, 0.19..=0.235), (Mouth::Smile, 0.2..=0.25)] {
+                let [x0, x1, ..] = bounds(&face(&Person { mouth, ..person }, false), &[LIP], true);
+                let (wide, age) = (x1 - x0, person.age);
+                let range = if age < 17.0 {
+                    range.start() - 0.02..=range.end() - 0.01
+                } else {
+                    range
+                };
+                assert!(range.contains(&wide), "{mouth:?} at {age}: {wide:.3}");
+            }
+        }
+    }
+
+    #[test]
+    fn teeth_show_in_an_open_mouth_and_not_in_a_shut_one() {
+        let shut = face(&Person::PLAIN, false);
+        assert!(shut.iter().all(|p| p.2 != TOOTH));
+        let open = face(&Person::PLAIN, true);
+        assert!(open.iter().any(|p| p.2 == TOOTH));
     }
 }
