@@ -1,30 +1,15 @@
 //! The beards and moustaches that have a name.
-#![allow(unused_imports)]
 use crate::figure::hairdo::{Moustache, Outline, Whiskers};
 use crate::figure::person::Beard;
 
-/// A beard on cheeks and chin with its moustache: how high on the cheeks, how long on the cheeks and at the chin,
-/// and how far the moustache goes to the side and down.
-const fn grown(high: f64, [cheeks, chin]: [f64; 2], [wide, droop]: [f64; 2]) -> Whiskers {
-    Whiskers {
-        lip: 1.0,
-        wide,
-        droop,
-        chin,
-        jaw: cheeks,
-        cheeks,
-        high,
-        ..Whiskers::NONE
-    }
-}
-
-/// The measures of a beard with a name; none for one that has no measures of its own yet.
+/// The measures of a beard with a name; none for one that has no measures of its own yet (now every one has).
+#[allow(unreachable_patterns)]
 pub(super) const fn row(beard: Beard) -> Option<Whiskers> {
     Some(match beard {
-        Beard::None => Whiskers::NONE,
+        Beard::None => Whiskers { ..Whiskers::NONE },
         Beard::Stubble => Whiskers {
             high: -4.0,
-            shade: 1.0,
+            shade: 0.65,
             ..Whiskers::NONE
         },
         Beard::Moustache => Whiskers {
@@ -32,31 +17,326 @@ pub(super) const fn row(beard: Beard) -> Option<Whiskers> {
             ..Whiskers::NONE
         },
         Beard::LongMoustache => Whiskers {
-            lip: 1.0,
+            lip: 0.8,
             moustache: Moustache::Drooping,
-            wide: 0.3,
-            droop: 0.24,
+            wide: 0.24,
+            droop: 0.14,
             ..Whiskers::NONE
         },
         Beard::Sideburns => Whiskers {
-            burns: 0.09,
+            burns: 0.018,
             ..Whiskers::NONE
         },
         Beard::Goatee => Whiskers {
-            lip: 1.0,
-            wide: 0.16,
-            droop: 0.04,
-            chin: 0.26,
+            lip: 0.9,
+            wide: 0.15,
+            droop: 0.03,
+            chin: 0.13,
             ..Whiskers::NONE
         },
-        Beard::Trimmed => grown(-6.0, [0.07, 0.1], [0.17, 0.03]),
-        Beard::Full => grown(-2.0, [0.13, 0.34], [0.2, 0.06]),
-        Beard::Long => grown(-2.0, [0.18, 0.95], [0.22, 0.12]),
-        Beard::Braided => Whiskers {
-            plaits: 1,
-            ..grown(-2.0, [0.14, 0.24], [0.24, 0.16])
+        Beard::Trimmed => Whiskers {
+            lip: 0.8,
+            wide: 0.17,
+            droop: 0.03,
+            chin: 0.028,
+            jaw: 0.028,
+            cheeks: 0.028,
+            burns: 0.028,
+            high: -8.0,
+            ..Whiskers::NONE
         },
-        // still without measures of their own: Shadow, HeavyStubble, Pencil, Walrus, Handlebar, Horseshoe, WideMoustache, BushyMoustache, SoulPatch, ChinBeard, PointAndMoustache, CircleBeard, Anchor, WideChin, ChinStrap, ChinCurtain, MuttonChops, JoinedChops, LongSideburns, ShortBoxed, Ducktail, Forked, Spade, SquareBeard, Stiletto, RoundBeard, TwinBraided, Hermit, NeckBeard, LongForked, MoustacheAndStubble, HandlebarAndChin
+        Beard::Full => Whiskers {
+            lip: 1.1,
+            droop: 0.06,
+            chin: 0.18,
+            jaw: 0.15,
+            cheeks: 0.14,
+            burns: 0.1,
+            outline: Outline::Square,
+            ..Whiskers::NONE
+        },
+        Beard::Long => Whiskers {
+            lip: 1.0,
+            wide: 0.22,
+            droop: 0.12,
+            chin: 0.95,
+            jaw: 0.18,
+            cheeks: 0.18,
+            burns: 0.12,
+            ..Whiskers::NONE
+        },
+        Beard::Braided => Whiskers {
+            lip: 1.0,
+            moustache: Moustache::Drooping,
+            wide: 0.24,
+            droop: 0.16,
+            chin: 0.3,
+            jaw: 0.14,
+            cheeks: 0.14,
+            burns: 0.1,
+            plaits: 1,
+            ..Whiskers::NONE
+        },
+        Beard::Shadow => Whiskers {
+            high: -4.0,
+            shade: 0.3,
+            ..Whiskers::NONE
+        },
+        Beard::HeavyStubble => Whiskers {
+            neck: 0.012,
+            high: 2.0,
+            shade: 1.0,
+            ..Whiskers::NONE
+        },
+        Beard::Pencil => Whiskers {
+            lip: 0.9,
+            moustache: Moustache::Pencil,
+            wide: 0.17,
+            ..Whiskers::NONE
+        },
+        Beard::Walrus => Whiskers {
+            lip: 1.8,
+            moustache: Moustache::Walrus,
+            wide: 0.18,
+            droop: 0.11,
+            ..Whiskers::NONE
+        },
+        Beard::Handlebar => Whiskers {
+            lip: 1.15,
+            moustache: Moustache::Handlebar,
+            wide: 0.26,
+            droop: -0.08,
+            ..Whiskers::NONE
+        },
+        Beard::Horseshoe => Whiskers {
+            lip: 1.1,
+            moustache: Moustache::Horseshoe,
+            wide: 0.18,
+            droop: 0.3,
+            ..Whiskers::NONE
+        },
+        Beard::WideMoustache => Whiskers {
+            lip: 0.55,
+            wide: 0.4,
+            droop: -0.02,
+            ..Whiskers::NONE
+        },
+        Beard::BushyMoustache => Whiskers {
+            lip: 1.8,
+            moustache: Moustache::Walrus,
+            wide: 0.32,
+            droop: -0.04,
+            ..Whiskers::NONE
+        },
+        Beard::SoulPatch => Whiskers {
+            patch: 0.3,
+            ..Whiskers::NONE
+        },
+        Beard::ChinBeard => Whiskers {
+            chin: 0.13,
+            ..Whiskers::NONE
+        },
+        Beard::CircleBeard => Whiskers {
+            lip: 1.3,
+            moustache: Moustache::Drooping,
+            wide: 0.15,
+            droop: 0.12,
+            patch: 0.06,
+            chin: 0.06,
+            ..Whiskers::NONE
+        },
+        Beard::Anchor => Whiskers {
+            lip: 1.1,
+            wide: 0.19,
+            droop: -0.02,
+            patch: 0.1,
+            chin: 0.14,
+            jaw: 0.045,
+            join: 0.0,
+            outline: Outline::Point,
+            ..Whiskers::NONE
+        },
+        Beard::ChinStrap => Whiskers {
+            jaw: 0.03,
+            ..Whiskers::NONE
+        },
+        Beard::ChinCurtain => Whiskers {
+            chin: 0.11,
+            jaw: 0.18,
+            cheeks: 0.07,
+            burns: 0.08,
+            high: -24.0,
+            outline: Outline::Square,
+            ..Whiskers::NONE
+        },
+        Beard::MuttonChops => Whiskers {
+            cheeks: 0.12,
+            burns: 0.14,
+            high: -24.0,
+            ..Whiskers::NONE
+        },
+        Beard::JoinedChops => Whiskers {
+            lip: 1.4,
+            wide: 0.24,
+            droop: 0.05,
+            cheeks: 0.12,
+            burns: 0.14,
+            high: -24.0,
+            ..Whiskers::NONE
+        },
+        Beard::LongSideburns => Whiskers {
+            burns: 0.13,
+            ..Whiskers::NONE
+        },
+        Beard::ShortBoxed => Whiskers {
+            lip: 1.0,
+            wide: 0.17,
+            chin: 0.07,
+            jaw: 0.07,
+            cheeks: 0.05,
+            burns: 0.05,
+            high: -28.0,
+            outline: Outline::Square,
+            ..Whiskers::NONE
+        },
+        Beard::Ducktail => Whiskers {
+            lip: 1.0,
+            wide: 0.18,
+            chin: 0.42,
+            jaw: 0.12,
+            cheeks: 0.1,
+            burns: 0.07,
+            high: -10.0,
+            outline: Outline::Point,
+            ..Whiskers::NONE
+        },
+        Beard::Forked => Whiskers {
+            lip: 1.0,
+            moustache: Moustache::Drooping,
+            wide: 0.25,
+            droop: 0.12,
+            chin: 0.6,
+            jaw: 0.15,
+            cheeks: 0.12,
+            burns: 0.09,
+            outline: Outline::Fork,
+            ..Whiskers::NONE
+        },
+        Beard::Spade => Whiskers {
+            lip: 1.0,
+            droop: 0.1,
+            chin: 0.55,
+            jaw: 0.3,
+            cheeks: 0.06,
+            burns: 0.04,
+            high: -16.0,
+            ..Whiskers::NONE
+        },
+        Beard::SquareBeard => Whiskers {
+            lip: 1.2,
+            wide: 0.24,
+            droop: 0.05,
+            chin: 0.55,
+            jaw: 0.24,
+            cheeks: 0.18,
+            burns: 0.1,
+            high: -6.0,
+            outline: Outline::Square,
+            ..Whiskers::NONE
+        },
+        Beard::Stiletto => Whiskers {
+            lip: 0.7,
+            moustache: Moustache::Handlebar,
+            droop: -0.06,
+            chin: 0.45,
+            outline: Outline::Point,
+            ..Whiskers::NONE
+        },
+        Beard::RoundBeard => Whiskers {
+            lip: 1.1,
+            droop: 0.08,
+            chin: 0.12,
+            jaw: 0.3,
+            cheeks: 0.24,
+            burns: 0.14,
+            high: 4.0,
+            ..Whiskers::NONE
+        },
+        Beard::TwinBraided => Whiskers {
+            lip: 1.4,
+            moustache: Moustache::Horseshoe,
+            wide: 0.18,
+            droop: 0.3,
+            chin: 0.22,
+            jaw: 0.18,
+            cheeks: 0.1,
+            burns: 0.08,
+            high: -12.0,
+            plaits: 2,
+            ..Whiskers::NONE
+        },
+        Beard::Hermit => Whiskers {
+            lip: 1.8,
+            moustache: Moustache::Walrus,
+            wide: 0.34,
+            droop: 0.36,
+            chin: 1.4,
+            jaw: 0.4,
+            cheeks: 0.3,
+            burns: 0.3,
+            neck: 0.3,
+            high: 6.0,
+            ..Whiskers::NONE
+        },
+        Beard::NeckBeard => Whiskers {
+            neck: 0.12,
+            ..Whiskers::NONE
+        },
+        Beard::LongForked => Whiskers {
+            lip: 1.2,
+            moustache: Moustache::Handlebar,
+            wide: 0.26,
+            droop: -0.05,
+            chin: 1.3,
+            jaw: 0.1,
+            cheeks: 0.05,
+            burns: 0.04,
+            high: -12.0,
+            outline: Outline::Fork,
+            ..Whiskers::NONE
+        },
+        Beard::MoustacheAndStubble => Whiskers {
+            lip: 1.3,
+            wide: 0.22,
+            droop: 0.05,
+            high: -4.0,
+            shade: 0.8,
+            ..Whiskers::NONE
+        },
+        Beard::HandlebarAndChin => Whiskers {
+            lip: 1.15,
+            moustache: Moustache::Handlebar,
+            wide: 0.26,
+            droop: -0.08,
+            chin: 0.07,
+            ..Whiskers::NONE
+        },
+        Beard::PointAndMoustache => Whiskers {
+            lip: 0.9,
+            wide: 0.18,
+            chin: 0.16,
+            join: 0.0,
+            outline: Outline::Point,
+            ..Whiskers::NONE
+        },
+        Beard::WideChin => Whiskers {
+            lip: 1.0,
+            wide: 0.16,
+            chin: 0.3,
+            join: 0.0,
+            outline: Outline::Square,
+            ..Whiskers::NONE
+        },
         _ => return None,
     })
 }

@@ -301,6 +301,7 @@ fn measures_of_hair_and_beard_come_back_from_text() {
         moustache: Moustache::Handlebar,
         droop: -0.04,
         chin: 0.3,
+        join: 0.25,
         plaits: 2,
         ..Whiskers::NONE
     };
@@ -327,21 +328,12 @@ fn measures_of_hair_and_beard_come_back_from_text() {
         }
     );
     assert_eq!(again.person.whiskers, Beard::Full.whiskers());
-    // every cut and beard with a name is written as its name
-    // (a name without measures of its own yet has those of a plain head)
+    // every cut and beard with a name has measures of its own, and is written as its name
     for cut in Cut::ALL {
-        let hair = cut.hairdo();
-        assert!(
-            hair == Hairdo::PLAIN || Cut::of(&hair) == Some(*cut),
-            "{cut:?}"
-        );
+        assert_eq!(Cut::of(&cut.hairdo()), Some(*cut));
     }
     for beard in Beard::ALL {
-        let whiskers = beard.whiskers();
-        assert!(
-            whiskers == Whiskers::NONE || Beard::of(&whiskers) == Some(*beard),
-            "{beard:?}"
-        );
+        assert_eq!(Beard::of(&beard.whiskers()), Some(*beard));
     }
 }
 
@@ -466,4 +458,75 @@ fn a_person_on_the_way_from_one_action_to_another_begins_and_ends_with_them() {
     };
     assert_eq!((at(0.0), at(1.0)), (was.pose(1.0), now.pose(1.0)));
     assert_ne!(at(0.5), at(0.0));
+}
+
+/// A hairdo on the way to another is itself at the start, has the other's measures at the end, and lies between the two
+/// all the way: so does a beard.
+#[test]
+fn a_cut_on_the_way_to_another_lies_between_the_two() {
+    use super::person::Beard;
+    let between = |a: f64, b: f64, x: f64| x >= a.min(b) - 1e-12 && x <= a.max(b) + 1e-12;
+    for (n, cut) in Cut::ALL.iter().enumerate() {
+        let (own, other) = (
+            cut.hairdo(),
+            Cut::ALL[(n * 7 + 3) % Cut::ALL.len()].hairdo(),
+        );
+        assert_eq!(own.toward(&other, 0.0), own, "{cut:?}");
+        let end = own.toward(&other, 1.0);
+        for (x, y) in [
+            (end.top, other.top),
+            (end.sides, other.sides),
+            (end.back, other.back),
+            (end.gone, other.gone),
+        ] {
+            assert!((x - y).abs() < 1e-9, "{cut:?}: {x} for {y}");
+        }
+        assert_eq!(
+            (end.run, end.front, end.tie, end.shave, end.ends, end.side),
+            (own.run, own.front, own.tie, own.shave, own.ends, own.side)
+        );
+        for step in 1..8 {
+            let at = own.toward(&other, f64::from(step) / 8.0);
+            for (a, b, x) in [
+                (own.top, other.top, at.top),
+                (own.sides, other.sides, at.sides),
+                (own.back, other.back, at.back),
+                (own.gone, other.gone, at.gone),
+                (own.curl, other.curl, at.curl),
+                (own.lift, other.lift, at.lift),
+                (own.tail, other.tail, at.tail),
+                (own.tie_at, other.tie_at, at.tie_at),
+                (own.brow, other.brow, at.brow),
+            ] {
+                assert!(between(a, b, x), "{cut:?} {step}: {x} of {a}..{b}");
+            }
+            // what belongs to a choice the other did not make is kept
+            if own.tie != other.tie {
+                assert_eq!((at.tail, at.tie_at), (own.tail, own.tie_at), "{cut:?}");
+            }
+        }
+    }
+    for (n, beard) in Beard::ALL.iter().enumerate() {
+        let (own, other) = (
+            beard.whiskers(),
+            Beard::ALL[(n * 5 + 2) % Beard::ALL.len()].whiskers(),
+        );
+        assert_eq!(own.toward(&other, 0.0), own, "{beard:?}");
+        for step in 0..=8 {
+            let at = own.toward(&other, f64::from(step) / 8.0);
+            assert_eq!(
+                at.lip > 0.0,
+                own.lip > 0.0,
+                "{beard:?}: a moustache neither comes nor goes"
+            );
+            assert!(
+                between(own.chin, other.chin, at.chin)
+                    && between(own.cheeks, other.cheeks, at.cheeks)
+            );
+            assert_eq!(
+                (at.moustache, at.outline, at.plaits),
+                (own.moustache, own.outline, own.plaits)
+            );
+        }
+    }
 }

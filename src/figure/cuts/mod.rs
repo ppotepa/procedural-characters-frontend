@@ -6,32 +6,8 @@ mod medium;
 mod short;
 mod tied;
 
-use super::hairdo::{Hairdo, Run, Whiskers};
+use super::hairdo::{Hairdo, Whiskers};
 use super::person::{Beard, Cut};
-
-/// A head of hair of one length, combed one way.
-const fn locks(line: [f64; 3], run: Run, len: f64, lock: f64, lift: f64) -> Hairdo {
-    Hairdo {
-        line,
-        run,
-        top: len,
-        sides: len,
-        back: len,
-        lock,
-        lift,
-        ..Hairdo::PLAIN
-    }
-}
-
-/// A head cropped to its roots: how much of the skin shows through them.
-const fn roots(line: [f64; 3], temples: f64, skin: f64) -> Hairdo {
-    Hairdo {
-        line,
-        temples,
-        skin,
-        ..Hairdo::PLAIN
-    }
-}
 
 impl Cut {
     /// The cut whose measures these are, if they are those of one with a name.

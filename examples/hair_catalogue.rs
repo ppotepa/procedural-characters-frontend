@@ -3,7 +3,10 @@
 //! `hair_catalogue OUT.ppm cuts|beards [FIRST [COUNT] | NAME,NAME,...]`: rows of the table;
 //! `hair_catalogue OUT.ppm cuts|beards @FILE [NAME,NAME,...]`: rows of a file;
 //! `hair_catalogue rust cuts|beards @FILE`: the rows of a file as lines of the table;
-//! `hair_catalogue OUT.ppm faces @FILE`: the rows of a file with the face from near, from the front and half turned.
+//! `hair_catalogue OUT.ppm long ...`: as `cuts`, seen down to the waist;
+//! `hair_catalogue OUT.ppm faces @FILE`: the rows of a file with the face from near, from the front and half turned;
+//! `hair_catalogue OUT.ppm way|beardway NAME,NAME [STEPS]`: the way from one cut or beard of the table toward another,
+//! a row a step (six if none is given).
 //!
 //! Each row is one name seen from the front, half turned, from the side and from behind; the names are printed in
 //! their order. A file holds one row a line: a name, then traits of a person as the text of the settings has them,
@@ -20,11 +23,11 @@ use procedural_characters::figure::style::ready;
 use procedural_characters::figure::{paint, Seen, Settings};
 use std::error::Error;
 
-const CELL: [usize; 2] = [150, 170];
+const CELL: [usize; 2] = [150, 200];
 const TURNS: [f64; 4] = [0.0, 40.0, 90.0, 180.0];
 /// Colours of hair, so that neighbours on a sheet are told apart.
 const COLOURS: [u32; 5] = [0x6b4a2e, 0x9a4526, 0x2a211c, 0xc9a35c, 0x4a3524];
-const USAGE: &str = "hair_catalogue OUT.ppm|rust cuts|beards|faces [FIRST [COUNT] | NAME,NAME,... | @FILE [NAME,NAME,...]]";
+const USAGE: &str = "hair_catalogue OUT.ppm|rust cuts|beards|long|faces [FIRST [COUNT] | NAME,NAME,... | @FILE [NAME,NAME,...]]\nhair_catalogue OUT.ppm way|beardway NAME,NAME [STEPS]";
 
 /// A value as it is written in the table.
 trait Written {
@@ -123,6 +126,7 @@ fn whiskers_row(whiskers: &Whiskers) -> Vec<String> {
         burns,
         neck,
         high,
+        join,
         outline,
         shade,
         plaits
@@ -165,16 +169,17 @@ fn rows_of(
 fn main() -> Result<(), Box<dyn Error>> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let (out, what) = (args.first().ok_or(USAGE)?, args.get(1).ok_or(USAGE)?);
-    let (cuts, faces) = match what.as_str() {
-        "cuts" => (true, false),
-        "beards" => (false, false),
+    // what is judged, and how it is framed: the room of a view, its turns, points to a body's height, and where the
+    // middle of the head lies
+    let (cuts, cell, turns, tall, close): (bool, [usize; 2], &[f64], f64, f64) = match what.as_str()
+    {
+        "cuts" | "way" => (true, CELL, &TURNS, 760.0, 0.42),
+        "beards" | "beardway" => (false, CELL, &TURNS, 760.0, 0.42),
+        // down to the waist, for long hair, tails and plaits
+        "long" => (true, [130, 300], &TURNS, 520.0, 0.2),
         // the face from near, for the brows and what else is painted on it
-        "faces" => (true, true),
+        "faces" => (true, [230, 250], &TURNS[..2], 1700.0, 0.46),
         _ => return Err(USAGE.into()),
-    };
-    let (cell, turns, tall): ([usize; 2], &[f64], f64) = match faces {
-        true => ([230, 250], &TURNS[..2], 1700.0),
-        false => (CELL, &TURNS, 760.0),
     };
     // the rows asked for: of a file or of the table; a run of them by number, or some by name
     let file = args.get(2).and_then(|a| a.strip_prefix('@'));
@@ -210,7 +215,27 @@ fn main() -> Result<(), Box<dyn Error>> {
         p
     };
     let mut rows: Vec<(String, Person)> = Vec::new();
+    let way = what.ends_with("way");
     match file {
+        // the way from one row of the table toward another
+        _ if way => {
+            let (from, to) = asked.split_once(',').ok_or(USAGE)?;
+            let steps = if count == usize::MAX { 6 } else { count.max(2) };
+            for step in 0..steps {
+                let share = step as f64 / (steps - 1) as f64;
+                let mut p = plain(0);
+                if cuts {
+                    let (a, b) = (Cut::named(from), Cut::named(to));
+                    let (a, b) = (a.ok_or("no such cut")?, b.ok_or("no such cut")?);
+                    p.hair = a.hairdo().toward(&b.hairdo(), share);
+                } else {
+                    let (a, b) = (Beard::named(from), Beard::named(to));
+                    let (a, b) = (a.ok_or("no such beard")?, b.ok_or("no such beard")?);
+                    p.whiskers = a.whiskers().toward(&b.whiskers(), share);
+                }
+                rows.push((format!("{from} toward {to} {share:.2}"), p));
+            }
+        }
         Some(file) => rows.extend(
             rows_of(file, &plain)?
                 .into_iter()
@@ -239,7 +264,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     }
     if let Some(name) = names
         .iter()
-        .find(|name| !rows.iter().any(|row| row.0 == **name))
+        .find(|name| !way && !rows.iter().any(|row| row.0 == **name))
     {
         return Err(format!("no such name: {name}").into());
     }
@@ -293,7 +318,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                 height: cell[1],
                 under: 0,
                 tall,
-                close: Some(0.46),
+                close: Some(close),
             };
             let seen = Seen {
                 yaw: *turn,
