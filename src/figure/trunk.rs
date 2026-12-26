@@ -72,6 +72,9 @@ pub struct Wearer<'a> {
     pub bust: f64,
     pub waist: f64,
     pub walks: bool,
+    /// Half the thickness of the neck, and the two ends of its middle line.
+    pub throat: f64,
+    pub nape: [V3; 2],
     pub k: &'a Skeleton,
     /// A moment ago: loose cloth is still on its way from there.
     pub past: &'a Skeleton,
@@ -98,6 +101,8 @@ pub struct Trunk {
     /// What lies on it reads the cloth from here; after `cover` with the beginning of the sleeves.
     sheet: Vec<Vertex>,
     rows: Vec<Row>,
+    /// How far the front of the neckline is below the rest of it, and which way.
+    dip: V3,
 }
 
 impl Trunk {
@@ -135,6 +140,7 @@ impl Trunk {
             hem,
             ys,
             rows,
+            dip: mul(who.up, -who.style.neckline * who.k.m.trunk),
             ..Self::default()
         };
         trunk.range = trunk.sew(scene, mat);
@@ -151,7 +157,10 @@ impl Trunk {
         };
         let start = scene.surf("trunk", mat, &sheet, |_, _, i, k| {
             let (q, e) = (&self.rows[i], k % COLS);
-            add(q.c, mul(q.dirs[e], q.r[e]))
+            let round = e as f64 * ROUND / COLS as f64 - std::f64::consts::PI;
+            let front = (0.5 + 0.5 * round.cos()).powi(2);
+            let low = front * step(0.9, 1.075, q.y);
+            add(add(q.c, mul(q.dirs[e], q.r[e])), mul(self.dip, low))
         });
         let range = start..scene.vertices.len();
         self.sheet = scene.vertices[range.clone()].to_vec();
@@ -346,6 +355,67 @@ fn fall_from(rows: &mut [Row], much: f64) {
     }
 }
 
+/// The top of the trunk seen from the front: one straight slope from the side of the neck to the shoulder.
+#[derive(Clone, Copy)]
+struct Slope {
+    /// The height where the slope meets the neck, and the half width there.
+    top: f64,
+    neck: f64,
+    /// The height of the point of the shoulder, over the joint.
+    point: f64,
+    /// How much wider it grows for each trunk length down.
+    out: f64,
+}
+
+/// How far the top of a sleeve is over the shoulder joint, for limbs of the usual thickness.
+const OVER_JOINT: f64 = 0.022;
+/// How much higher the collar lies than the cloth it is sewn on.
+const COLLAR: f64 = 0.006;
+/// How far from the chest to the point of the shoulder the point's width is held.
+const HELD: f64 = 0.5;
+/// What the cloth stands off the body.
+const OFF: f64 = 0.003;
+
+impl Slope {
+    fn new(who: &Wearer) -> Option<Self> {
+        let (m, angle) = (&who.k.m, who.style.slope);
+        if angle <= 0.0 {
+            return None;
+        }
+        let [joint, up, _] = m.socket(1.0);
+        let point = 0.52 + (up + OVER_JOINT * m.thick) / m.trunk;
+        let neck = who.throat + 0.001;
+        let fall = (angle * RAD).tan();
+        // what is seen beside the neck is the collar, so the cloth under it starts that much lower
+        let top = point + ((joint - neck).max(0.0) * fall - COLLAR) / m.trunk;
+        Some(Self {
+            top: clamp(top, 1.0, 1.1),
+            neck,
+            point,
+            out: m.trunk / fall,
+        })
+    }
+    /// The height in the body of a row of the sheet: the rows near the neck move with the top of the slope.
+    fn height(&self, y: f64) -> f64 {
+        if y <= 0.9 {
+            y
+        } else {
+            0.9 + (y - 0.9) * (self.top - 0.9) / 0.175
+        }
+    }
+    /// The half width the slope asks for at a height; below the point it goes over into `under`.
+    fn half(&self, h: f64, under: f64) -> f64 {
+        let at = |h: f64| self.neck + (self.top - h).max(0.0) * self.out;
+        if h >= self.point {
+            at(h)
+        } else {
+            // the point is held some way down: the rows are far apart and would cut the corner off
+            let held = mix(0.9, self.point, HELD);
+            mix(under, at(self.point), step(0.9, held, h))
+        }
+    }
+}
+
 /// The shape of the cloth before it touches anything.
 struct Folds<'a> {
     who: &'a Wearer<'a>,
@@ -359,6 +429,7 @@ struct Folds<'a> {
     /// When the body sinks, a long hem comes to rest on the ground: the cloth below the belt draws together by this.
     short: f64,
     waist: f64,
+    slope: Option<Slope>,
 }
 impl<'a> Folds<'a> {
     fn new(who: &'a Wearer, clothes: &'a Clothes, hem: f64) -> Self {
@@ -386,6 +457,7 @@ impl<'a> Folds<'a> {
                 1.0
             },
             waist,
+            slope: Slope::new(who),
         }
     }
 
@@ -402,7 +474,8 @@ impl<'a> Folds<'a> {
         } else {
             step(BELT, -1.0, y)
         };
-        let mut c = axis(who.k, up, real);
+        let high = self.slope.map_or(real, |s| s.height(real));
+        let mut c = axis(who.k, up, high);
         let [mut ax, mut az] = frame(who.k, real);
         if y < BELT && self.short < 1.0 {
             c = add(
@@ -420,11 +493,29 @@ impl<'a> Folds<'a> {
         let m = &who.k.m;
         // a waist of one's own draws the trunk in between ribs and hips, at the sides more than before and behind
         let narrow = bump(y - 0.2, 0.22);
-        let wide = wide
+        // the ribs of a stout body are wider than its joints, but by less than it is deeper
+        let ribs = mix(1.0, m.ribs(), step(0.2, 0.45, y));
+        let mut wide = wide
             * mix(m.wide / w, 1.0, step(-0.1, 0.3, y))
-            * mix(1.0, m.broad / w, step(0.45, 0.9, y))
+            * mix(ribs, m.broad / w, step(0.45, 0.9, y))
             * mix(1.0, who.waist, narrow);
-        let deep = deep * mix(1.0, 0.5 + 0.5 * who.waist, narrow);
+        let mut deep = deep * mix(1.0, 0.5 + 0.5 * who.waist, narrow);
+        let mut middle = add(c, mul(az, ahead * w));
+        if let Some(s) = self.slope.filter(|_| high > 0.9) {
+            let under = TRUNK.at::<3>(high)[0] * m.broad;
+            wide = mix(wide, (s.half(high, under) - OFF) / w, step(0.9, 0.95, high));
+            // the cloth goes round the neck, wherever that leans
+            let round = step(0.9, s.top, high);
+            deep = mix(deep, deep.max((s.neck - OFF) / w), round);
+            let [a, b] = who.nape;
+            let rise = dot(sub(b, a), up);
+            let t = if rise.abs() > 1e-6 {
+                clamp(dot(sub(c, a), up) / rise, 0.0, 1.0)
+            } else {
+                0.0
+            };
+            middle = mixv(middle, mixv(a, b, t), round);
+        }
         let grow = if y < BELT {
             1.0 + (clothes.wide - 1.0) * step(BELT, -0.5, y)
         } else {
@@ -434,7 +525,7 @@ impl<'a> Folds<'a> {
         let bent = |x: f64| x.signum() * x.abs().powf(power);
         let mut row = Row {
             y: real,
-            c: add(c, mul(az, ahead * w)),
+            c: middle,
             x: ax,
             z: az,
             ..Row::default()

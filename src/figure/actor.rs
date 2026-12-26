@@ -205,6 +205,8 @@ pub struct Body {
     pub leg: f64,
     pub thick: f64,
     pub w: f64,
+    /// The width of the skeleton at the shoulders, before the person's own: build moves joints less than flesh.
+    pub frame: f64,
     /// Its width at the shoulders and at the hips.
     pub broad: f64,
     pub wide: f64,
@@ -229,6 +231,9 @@ impl Body {
         let thick = (1.0 + 0.4 * fat) * (0.55 + 0.45 * bulk) * style.limbs;
         let boot = (0.122 * k + 0.012 * thick) * style.feet;
         let (w, trunk) = ((1.0 + 0.12 * fat) * bulk, up - hip_y);
+        // a stout body is padded, not built on wider bones
+        let joints = clamp(bulk, 1.0 - style.bones, 1.0 + style.bones);
+        let frame = (1.0 + 0.12 * fat) * joints;
         Self {
             h,
             neck,
@@ -239,7 +244,8 @@ impl Body {
             leg: hip_y - ankle,
             thick,
             w,
-            broad: w * style.shown(person.shoulders, style.broad, Person::SHOULDERS),
+            frame,
+            broad: frame * style.shown(person.shoulders, style.broad, Person::SHOULDERS),
             wide: w * style.shown(person.hips, style.hip_wide, Person::HIPS),
             fall: hip_y / trunk / 1.312,
             arm: 0.336 * k,
@@ -251,6 +257,10 @@ impl Body {
     pub fn socket(&self, s: f64) -> V3 {
         let up = 0.39 * self.trunk - 0.03 * (self.thick - 1.0);
         [s * 0.114 * self.broad, up, 0.0]
+    }
+    /// How wide the ribs are beside what the build alone would make them: between the joints and the build.
+    pub fn ribs(&self) -> f64 {
+        0.5 + 0.5 * self.frame / self.w
     }
     /// The hip joint from the middle of the pelvis, on the side `s`.
     pub fn hip(&self, s: f64) -> V3 {

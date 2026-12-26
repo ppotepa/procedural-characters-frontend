@@ -166,7 +166,9 @@ struct Arm {
 impl Arm {
     fn new(b: &Build, n: usize) -> Self {
         let (j, s) = (&b.k.j, SIDE[n]);
-        let a = add(j.shoulder[n], app(&b.k.f.chest, [-s * 0.014, -0.006, 0.0]));
+        // on sloped shoulders the sleeve leaves its joint lower, or it stands out of the cloth and its collar
+        let low = if b.who.style.slope > 0.0 { 0.03 } else { 0.006 };
+        let a = add(j.shoulder[n], app(&b.k.f.chest, [-s * 0.014, -low, 0.0]));
         let (e, d) = (j.elbow[n], j.hand[n]);
         let drag = b.who.style.drag;
         let root = app(
@@ -227,6 +229,16 @@ fn loose(kind: Sleeve, mid: f64, v: f64) -> f64 {
     }
 }
 
+/// How far a sleeve stands off the arm, which is `r` thick there. With some ease it fits above the elbow, and from
+/// there down it is as loose as its kind, or the skin would come through at the wrist; with none it is so all the way.
+fn roomy(kind: Sleeve, ease: f64, mid: f64, r: f64, v: f64) -> f64 {
+    let own = loose(kind, mid, v);
+    if ease <= 0.0 {
+        return own;
+    }
+    mix(ease * r, own, step(mid * 0.6, mid * 1.3, v))
+}
+
 /// How far a point of a sleeve, `q` from the middle of the arm, hangs down.
 fn hung(b: &Build, m: &Sleeves, arm: &Arm, fall: V3, v: f64, q: V3) -> V3 {
     let l = len(fall);
@@ -275,11 +287,23 @@ fn dressed(scene: &mut Scene, b: &Build, m: &Sleeves, arm: &Arm, name: &str) {
         );
     }
     let mail = b.clothes.coat == Coat::Mail;
+    // a sleeve over a shirt keeps the room of its kind, or the shirt would come through it
+    let ease = if m.shirt.is_some() { 0.0 } else { b.who.style.sleeve_ease };
+    // how far down the arm the sleeve is still drawing in toward the shoulder
+    let taper = if b.who.style.slope > 0.0 { 0.05 } else { 0.0 };
     let sleeve = |v: f64, a: f64| {
-        let folds = if mail { 0.4 } else { 1.0 } * arm.crease(b, v, a);
-        let width =
-            arm.flesh(b, v.max(0.0), a) + b.r(loose(m.kind, way.arm.mid, v.max(0.0))) + folds;
-        slim(v, 0.5) * width
+        let mut folds = if mail { 0.4 } else { 1.0 } * arm.crease(b, v, a);
+        let at = v.max(0.0);
+        let [r] = ARM.at::<1>(-at);
+        // cloth with little room shows no muscle and folds less above the elbow
+        let under = if ease > 0.0 {
+            folds *= mix(0.5, 1.0, step(way.arm.mid * 0.6, way.arm.mid, v));
+            b.r(r)
+        } else {
+            arm.flesh(b, at, a)
+        };
+        let width = under + b.r(roomy(m.kind, ease, way.arm.mid, r, at)) + folds;
+        slim(v - taper, 0.5) * width
     };
     let last = std::cell::Cell::new((f64::NAN, [0.0; 3]));
     let drop = |v: f64, q: V3| {
@@ -440,5 +464,24 @@ fn held(scene: &mut Scene, b: &Build, n: usize, tool: Option<Tool>, wrist: V3) {
         in_hand(scene, b, tool, wrist);
     } else if let (L, Some(end)) = (n, b.pose.work.as_ref().and_then(|w| w.tongs)) {
         tongs(scene, b, end, wrist);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_sleeve_with_ease_fits_above_the_elbow_and_hangs_below_as_its_kind() {
+        let (mid, r) = (0.53, 0.033);
+        for kind in [Sleeve::Plain, Sleeve::Full, Sleeve::Linen, Sleeve::Wide] {
+            let upper = roomy(kind, 0.15, mid, r, 0.1);
+            assert!((upper - 0.15 * r).abs() < 1e-9, "{kind:?} stands {upper} off");
+            assert_eq!(roomy(kind, 0.0, mid, r, 0.1), loose(kind, mid, 0.1));
+        }
+        for kind in [Sleeve::Plain, Sleeve::Full, Sleeve::Linen, Sleeve::Wide] {
+            assert_eq!(roomy(kind, 0.15, mid, r, 0.8), loose(kind, mid, 0.8));
+        }
+        assert!(roomy(Sleeve::Wide, 0.15, mid, r, 0.8) > 4.0 * 0.15 * r);
     }
 }

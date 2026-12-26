@@ -3,7 +3,7 @@ use super::actor::{Action, Actor};
 use super::math::mixv;
 use super::pass::pass_over;
 use super::person::{Held, WoundPart};
-use super::pose::{Pose, L, R};
+use super::pose::{Pose, Stance, L, R};
 use super::{flow, gait, pair, plight, sit, state, work};
 
 impl Action {
@@ -69,6 +69,9 @@ impl Actor<'_> {
             // the load has been put down, and nothing is left of what was felt but the breath
             p.work.get_or_insert_with(Default::default).laid = Some(1.0);
             return p;
+        }
+        if !self.action.busy() {
+            p.stance = Stance::of(&now);
         }
         flow::livened(&mut p, &now, beat, clock);
         state::felt(&mut p, &now, beat, clock);

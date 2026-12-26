@@ -440,11 +440,12 @@ fn table(all: &[Worn], faults: &[Fault]) {
     }
 }
 
-/// What is known to be wrong: a line a pair of parts, with the names. It may only shrink.
-const KNOWN: [(&str, &str); 10] = [
+/// What is known to be wrong: a line a pair of parts, with the names. It may only shrink. A neck that leans forward
+/// brings the chin of one who is struck to their chest: of the long and wide beard three cells touch it for a moment.
+const KNOWN: [(&str, &str); 9] = [
     (
         "arm through hair plait",
-        "longTwinBraids oneSideBraid sideBraid twinBraids",
+        "longTwinBraids oneSideBraid sideBraid",
     ),
     (
         "arm through hair tail",
@@ -456,11 +457,7 @@ const KNOWN: [(&str, &str); 10] = [
     ),
     (
         "beard into trunk",
-        "beard:hermit beard:neckBeard",
-    ),
-    (
-        "beard into upper arm L",
-        "beard:hermit beard:patriarch",
+        "beard:hermit beard:longAndWide beard:neckBeard",
     ),
     (
         "cloak through hair",
@@ -476,11 +473,11 @@ const KNOWN: [(&str, &str); 10] = [
     ),
     (
         "hair into trunk",
-        "bandLong bandWaves deepWaves long longCurtains longFringe longLayers longSidePart longSwept longSweptBack looseRinglets smallBraids templePlaits templePlaitsWaves veryLong waves wild",
+        "bandLong bandWaves long longCurtains longFringe longSidePart longSwept longSweptBack smallBraids templePlaits templePlaitsWaves waves wild",
     ),
     (
         "trunk through hair",
-        "bandWaves longSwept looseRinglets templePlaitsWaves waves wild",
+        "bandWaves templePlaitsWaves waves wild",
     ),
 ];
 

@@ -947,7 +947,7 @@ fn lay(
         // the outer layer lies a little clearer of the body: its flat faces would let a shoulder through
         // (what comes out from under a hat begins low and has less way to get clear of the shoulders)
         let more = if edge_of(hat).is_some() { 0.012 } else { 0.0 };
-        let gap = more + if top { 0.022 } else { 0.014 };
+        let gap = more + if top { 0.025 } else { 0.017 };
         let [mut way, outs] = onto_body(b, cut, &pts, &outs, gap);
         // a lower layer lies under the one above it, so that they do not cut through each other in teeth
         for (p, o) in way.iter_mut().zip(&outs) {
@@ -1253,7 +1253,7 @@ pub(super) fn clumps(scene: &mut Scene, b: &Build, cut: &Hairdo, hat: &Covered) 
             .collect();
         let id = lock.id as i64;
         let fall = Fall {
-            gap: 0.012 + 0.011 * table(id * 13),
+            gap: 0.015 + 0.011 * table(id * 13),
             part: 86.0 + 24.0 * (table(id * 5) - 0.5),
         };
         let [way, outs] = b.lying.hang(&pts, &outs, fall);

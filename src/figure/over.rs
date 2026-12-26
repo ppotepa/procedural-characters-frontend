@@ -119,7 +119,8 @@ impl Load {
             return None;
         }
         let w = (1.0 - step(0.0, 0.4, self.laid))
-            * (1.0 - step(0.115, 0.155, x.abs()))
+            // beside the load the cloth hangs free, or it would be drawn into an arm that swings back there
+            * (1.0 - step(0.085, 0.125, x.abs()))
             * step(c[0] - 0.09, c[0] - 0.035, y)
             * (1.0 - step(a[0] + 0.04, a[0] + 0.085, y));
         Some(add(p, mul(self.frame[2], (n - z) * w)))

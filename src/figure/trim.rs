@@ -128,7 +128,7 @@ fn fur(scene: &mut Scene, b: &Build) {
             a,
             [0.9, trunk.hem + 0.01],
             1.0,
-            |_, _| 0.007,
+            |_, _| 0.009,
         );
     }
     let across = b.k.f.chest[0];

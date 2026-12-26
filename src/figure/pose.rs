@@ -1,7 +1,8 @@
 //! How a body stands: a pose, and the nineteen joints that follow from it.
-use super::actor::Body;
+use super::actor::{Actor, Body};
 use super::math::{
-    add, app, clamp, cross, dot, len, mixv, mm, mul, rx, ry, step, sub, turn, unapp, unit, M3, V3,
+    add, app, clamp, cross, dot, len, mix, mixv, mm, mul, rx, ry, step, sub, turn, unapp, unit, M3,
+    RAD, V3,
 };
 
 /// Left and right, everywhere: pairs hold the left one first.
@@ -23,6 +24,89 @@ pub enum Fingers {
     Tool,
 }
 
+/// How the arms of this person hang when nothing asks anything of them, in radians.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Stance {
+    /// How much of it there is, 0 to 1: 0 leaves the arm to the pose alone, as at work.
+    pub much: f64,
+    /// How far the upper arm leans out.
+    pub out: f64,
+    /// How far the forearm comes forward.
+    pub bend: f64,
+}
+impl Stance {
+    pub const NONE: Stance = Stance {
+        much: 0.0,
+        out: 0.0,
+        bend: 0.0,
+    };
+    /// Of a person in a style. A full chest is what tells a grown woman apart.
+    pub fn of(who: &Actor) -> Stance {
+        let (style, woman) = (who.style, step(0.0, 0.4, who.person.bust));
+        let out = mix(style.arm_out, style.arm_out_woman, woman);
+        if out <= 0.0 {
+            return Stance::NONE;
+        }
+        Stance {
+            much: 1.0,
+            out: out * RAD,
+            bend: style.arm_bend * RAD,
+        }
+    }
+
+    /// Between two of them, `t` from 0 to 1. Where one asks nothing the other's angles hold, and there is less of it.
+    pub fn between(a: Stance, b: Stance, t: f64) -> Stance {
+        let (from, to) = match (a.much > 0.0, b.much > 0.0) {
+            (true, false) => (a, a),
+            (false, true) => (b, b),
+            _ => (a, b),
+        };
+        Stance {
+            much: mix(a.much, b.much, t),
+            out: mix(from.out, to.out, t),
+            bend: mix(from.bend, to.bend, t),
+        }
+    }
+
+    /// What a hand that is asked to hang (arm lengths, outward, up, forward) is asked instead, which way its elbow
+    /// points, and how much the arm is left straight. `bones` are shares of the arm.
+    fn hung(self, hand: V3, pole: V3, bones: [f64; 2]) -> (V3, V3, f64) {
+        if self.much <= 0.0 {
+            return (hand, pole, 0.0);
+        }
+        let rest = Pose::REST.hand[L];
+        // low and not far to the side: the arm hangs. Near the middle of its swing as well: it rests.
+        let low = self.low(hand);
+        let hangs = low * (1.0 - step(0.15, 0.4, (hand[0] - rest[0]).abs()));
+        let rests = hangs * (1.0 - step(0.08, 0.3, (hand[2] - rest[2]).abs()));
+        let upper = [self.out.sin(), -self.out.cos(), 0.0];
+        // the forearm comes forward, and in toward the thigh
+        let aside = self.out * 0.25;
+        let fore = unit([aside.sin(), -self.bend.cos(), self.bend.sin()]);
+        let to = add(mul(upper, bones[0]), mul(fore, bones[1]));
+        let line = unit(to);
+        let off = sub(upper, mul(line, dot(upper, line)));
+        let back = if len(off) > 1e-4 {
+            unit(off)
+        } else {
+            [0.0, 0.0, -1.0]
+        };
+        let shift = sub(to, rest);
+        let hand = add(
+            hand,
+            [shift[0] * hangs, shift[1] * rests, shift[2] * rests],
+        );
+        // a swinging arm has its elbow behind, not out
+        let swung = [pole[0] * (1.0 - hangs), pole[1], pole[2]];
+        (hand, unit(mixv(swung, back, rests)), rests)
+    }
+
+    /// How much a hand that is asked to be there is asked to hang.
+    fn low(self, hand: V3) -> f64 {
+        self.much * step(0.55, 0.9, -hand[1])
+    }
+}
+
 /// Feet are in leg lengths from where they stand: outward, height of the lowest point of the sole, forward, pitch.
 /// Hands are in arm lengths from the shoulder at rest (outward, up, forward); shoulders up and forward in arm
 /// lengths; wrists toward the palm and the thumb. All turns are in radians.
@@ -40,6 +124,8 @@ pub struct Pose {
     pub shoulder: [[f64; 2]; 2],
     pub wrist: [[f64; 2]; 2],
     pub hand: [V3; 2],
+    /// How the arms of this person hang.
+    pub stance: Stance,
     pub tool: V3,
     /// A place a hand holds on to, in the figure's own space.
     pub grip: [Option<V3>; 2],
@@ -78,6 +164,7 @@ impl Pose {
         shoulder: [[0.0; 2]; 2],
         wrist: [[0.0; 2]; 2],
         hand: [[0.07, -0.96, 0.08]; 2],
+        stance: Stance::NONE,
         tool: [0.0, 0.2, 1.0],
         grip: [None; 2],
         both: None,
@@ -210,12 +297,16 @@ pub struct Skeleton {
 }
 
 /// Two bones from `a` toward `to`, bent to the side of `pole`: the joint between them and the end.
-fn bend(a: V3, mut to: V3, l1: f64, l2: f64, pole: V3, soft: bool) -> [V3; 2] {
+/// `soft`: an arm gives before it is straight; 0 as much as it usually does, 1 hardly at all. A leg gives elsewhere.
+fn bend(a: V3, mut to: V3, l1: f64, l2: f64, pole: V3, soft: Option<f64>) -> [V3; 2] {
     let mut d = sub(to, a);
     let mut n = len(d);
-    if soft {
+    if let Some(firm) = soft {
         // an arm never snaps straight
-        let (r, most) = ((l1 + l2) * 0.86, (l1 + l2) * 0.985);
+        let (r, most) = (
+            (l1 + l2) * mix(0.86, 0.998, firm),
+            (l1 + l2) * mix(0.985, 0.999, firm),
+        );
         if n > r {
             let m = r + (most - r) * (1.0 - ((r - n) / (most - r)).exp());
             to = add(a, mul(d, m / n));
@@ -308,7 +399,7 @@ impl Skeleton {
             bone,
             bone,
             app(&self.f.pelvis, [s * 0.12, 0.0, 1.0]),
-            false,
+            None,
         );
         (self.j.hip[n], self.j.knee[n], self.j.foot[n]) = (hip, knee, foot);
     }
@@ -323,33 +414,58 @@ impl Skeleton {
             self.j.chest,
             app(&chest, add(socket, [0.0, up * long, ahead * long])),
         );
+        let along = p
+            .both
+            .filter(|_| n == L)
+            .map(|k| add(self.j.hand[R], mul(self.tool, k)));
+        let held = p.grip[n].or(along);
+        // the way the elbow goes is read off the hand as the pose asks for it
+        let asked = [p.hand[n][0], p.hand[n][1], p.hand[n][2]];
+        let usual = elbow_way(unit(sub(mul(asked, long), [0.0, up * long, ahead * long])));
+        let shares = [bones[0] / long, bones[1] / long];
+        // half the breadth of the ribs and of the sleeve on an arm beside them
+        let flank = 0.092 * m.w * m.ribs() + 0.02 * m.thick;
+        let (hand, mut pole, rests) = if held.is_some() {
+            (asked, usual, 0.0)
+        } else {
+            // wide ribs under narrow joints hold the arm further out than it would hang by itself
+            let room = (flank - socket[0].abs()) / (0.6 * bones[0]);
+            let out = p.stance.out.max(room.clamp(0.0, 0.5).asin());
+            Stance { out, ..p.stance }.hung(asked, usual, shares)
+        };
+        // a hand that hangs goes up and forward with its shoulder, or a raised shoulder would pull the arm straight
+        let carried = [0.0, up * long * rests, ahead * long * rests];
         let mut q = add(
-            socket,
-            mul([s * p.hand[n][0], p.hand[n][1], p.hand[n][2]], long),
+            add(socket, carried),
+            mul([s * hand[0], hand[1], hand[2]], long),
         );
         // a hand stays outside the trunk
         let (wide, deep) = (0.1 * m.wide + 0.03 * m.thick, 0.068 * m.w + 0.036 * m.thick);
         if q[1] < m.trunk * 0.4 && (q[0] / wide).powi(2) + (q[2] / deep).powi(2) < 1.0 {
             q[0] = s * wide * (1.0 - (q[2] / deep).powi(2)).sqrt();
         }
-        let along = p
-            .both
-            .filter(|_| n == L)
-            .map(|k| add(self.j.hand[R], mul(self.tool, k)));
-        let held = p.grip[n].or(along);
         let goal = held.unwrap_or_else(|| add(self.j.chest, app(&chest, q)));
-        let to = sub(goal, shoulder);
-        let mut pole = elbow_way(unit([
-            s * dot(chest[0], to),
-            dot(chest[1], to),
-            dot(chest[2], to),
-        ]));
+        let much = if held.is_some() { 0.0 } else { p.stance.much };
+        if much < 1.0 {
+            let to = sub(goal, shoulder);
+            let plain = elbow_way(unit([
+                s * dot(chest[0], to),
+                dot(chest[1], to),
+                dot(chest[2], to),
+            ]));
+            pole = unit(mixv(plain, pole, much));
+        }
         let bent = |pole: V3| {
             let pole = app(&chest, [s * pole[0], pole[1], pole[2]]);
-            bend(shoulder, goal, bones[0], bones[1], pole, held.is_none())
+            let soft = held.is_none().then_some(rests);
+            bend(shoulder, goal, bones[0], bones[1], pole, soft)
         };
         let [mut elbow, mut hand] = bent(pole);
         // an upper arm that would go into the trunk turns its elbow outward, round the line from shoulder to hand
+        // An arm that hangs passes much closer to the ribs than the hips are wide: it is pushed out only so far as the
+        // ribs and the sleeve on it ask.
+        let hangs = if held.is_some() { 0.0 } else { p.stance.low(asked) };
+        let wide = mix(wide, flank, hangs);
         for _ in 0..3 {
             let inside = [0.6, 1.0].map(|k| {
                 let [a, b, c] = unapp(&chest, sub(mixv(shoulder, elbow, k), self.j.chest));
@@ -417,4 +533,68 @@ pub fn frame_of(along: V3, across: V3) -> M3 {
     let y = unit(along);
     let x = unit(sub(across, mul(y, dot(across, y))));
     [x, y, cross(x, y)]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::person::Person;
+    use super::super::style::Style;
+    use super::*;
+
+    /// The lean of the upper arm and the bend of the elbow, in degrees, of the left arm of a pose.
+    fn arm_of(stance: Stance) -> [f64; 3] {
+        let pose = Pose {
+            stance,
+            ..Pose::REST
+        };
+        let body = Body::new(&Person::PLAIN, &Style::PLAIN);
+        let j = Skeleton::new(&body, &pose, &rx(0.0)).j;
+        let (upper, fore) = (
+            sub(j.elbow[L], j.shoulder[L]),
+            sub(j.hand[L], j.elbow[L]),
+        );
+        [
+            upper[0].atan2(-upper[1]) / RAD,
+            dot(unit(upper), unit(fore)).clamp(-1.0, 1.0).acos() / RAD,
+            fore[2].atan2(-fore[1]) / RAD,
+        ]
+    }
+
+    #[test]
+    fn a_hanging_arm_leans_out_and_bends_as_its_stance_says() {
+        for out in [6.0, 8.0] {
+            let [lean, bend, forward] = arm_of(Stance {
+                much: 1.0,
+                out: out * RAD,
+                bend: 10.0 * RAD,
+            });
+            assert!((lean - out).abs() < 1.0, "leans {lean}, asked {out}");
+            assert!((8.0..15.0).contains(&bend), "bends {bend}");
+            assert!((8.0..12.0).contains(&forward), "forearm forward {forward}");
+        }
+    }
+
+    #[test]
+    fn an_arm_goes_over_from_work_to_rest_without_a_jump() {
+        let rest = Stance {
+            much: 1.0,
+            out: 8.0 * RAD,
+            bend: 10.0 * RAD,
+        };
+        let steps: Vec<_> = (0..=50)
+            .map(|i| arm_of(Stance::between(Stance::NONE, rest, f64::from(i) / 50.0)))
+            .collect();
+        assert_eq!((steps[0], steps[50]), (arm_of(Stance::NONE), arm_of(rest)));
+        for pair in steps.windows(2) {
+            for (a, b) in pair[0].iter().zip(&pair[1]) {
+                assert!((a - b).abs() < 3.0, "{pair:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn without_a_stance_the_arm_hangs_as_the_pose_alone_has_it() {
+        let [lean, bend, _] = arm_of(Stance::NONE);
+        assert!(lean > 10.0 && bend > 30.0, "leans {lean}, bends {bend}");
+    }
 }

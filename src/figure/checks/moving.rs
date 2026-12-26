@@ -282,7 +282,7 @@ fn a_tool_reaches_what_it_strikes_and_a_hand_what_it_holds() {
 
 /// How deep the parts of an arm are in the trunk: below 0 not at all, 1 in the middle of it.
 pub(super) fn deep_in(k: &Skeleton, from: V3, to: V3, at: &[f64]) -> f64 {
-    let wide = 0.092 * k.m.w + 0.018 * k.m.thick;
+    let wide = 0.092 * k.m.w * k.m.ribs() + 0.018 * k.m.thick;
     let deep = 0.068 * k.m.w + 0.02 * k.m.thick;
     let one = |share: &f64| {
         let [x, y, z] = mixv(from, to, *share);

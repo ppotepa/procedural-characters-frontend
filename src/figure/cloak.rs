@@ -4,6 +4,7 @@ use super::actor::Action;
 use super::build::{blend, Build};
 use super::cloth::{lifted, reach, taut, Row};
 use super::coat::{grain, grained, material};
+use super::headcloth::rise;
 use super::math::{
     add, app, clamp, cross, dot, mix, mixv, mul, noise, step, sub, unit, Curve, RAD, V3,
 };
@@ -62,7 +63,8 @@ impl Cloth {
             let down = clamp((0.7 - own(&b.k, y)) / 1.9, 0.0, 1.0);
             let g = late.min(1.0) * step(0.7, -0.6, y);
             let middle = if y > 0.52 {
-                axis(&b.k, up, y)
+                // it lies on the shoulders, whose rows near the neck move with their slope
+                add(axis(&b.k, up, y), mul(f.chest[1], rise(b, y)))
             } else {
                 add(j.chest, mul(up, (y - 0.52) * b.k.m.trunk))
             };
@@ -147,10 +149,12 @@ impl Cloth {
         for i in 0..self.rows.len() {
             let down = self.down[i];
             let [wide, deep] = CLOAK.at::<2>(own(&b.k, self.rows[i].y));
+            // over the shoulders it is cut to their joints, which a slight or a stout body moves by little
+            let broad = mix(w, b.k.m.frame, step(0.2, 0.7, self.rows[i].y));
             let lag = speed * 0.05 * down + 0.004 * wind * down * (b.beat - down * 3.0).sin();
             for k in 0..=COLUMNS {
                 let (sin, cos) = (self.angle(i, k) * RAD).sin_cos();
-                let (x, z) = (sin * wide * w, cos * deep * w);
+                let (x, z) = (sin * wide * broad, cos * deep * w);
                 let l = x.hypot(z);
                 let row = &mut self.rows[i];
                 let dir = add(mul(row.x, x / l), mul(row.z, z / l));

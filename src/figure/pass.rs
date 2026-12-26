@@ -3,7 +3,7 @@
 use super::actor::{Action, Actor, Body};
 use super::math::{add, app, clamp, len, mix, mixv, mul, step, sub, turn, unapp, unit, M3, V3};
 use super::mood::{quality, quint};
-use super::pose::{ankle_of, leg_span, Pose, Skeleton, L, R, SIDE};
+use super::pose::{ankle_of, leg_span, Pose, Skeleton, Stance, L, R, SIDE};
 use super::standing::habit;
 use super::work::{tool_of, Tool};
 use std::f64::consts::PI;
@@ -139,6 +139,7 @@ fn body(from: &Pose, to: &Pose, side: &Pose, t: f64) -> Pose {
     out.toes = mixv(from.toes, to.toes, quint(t));
     out.shoulder = both(from.shoulder, to.shoulder, SHOULDERS);
     out.wrist = both(from.wrist, to.wrist, WRISTS);
+    out.stance = Stance::between(from.stance, to.stance, quint(t));
     out.foot = [L, R].map(|n| mixv(from.foot[n], to.foot[n], share(FEET[n], t)));
     out.tool = v3(from.tool, to.tool, TOOL);
     out.lie = (from.lie.is_some() || to.lie.is_some()).then(|| {

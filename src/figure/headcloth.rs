@@ -1,9 +1,9 @@
 //! Cloth on the head: the coif, kerchief, headscarf and hood, what goes on from them over the shoulders, and a
 //! bandage.
 use super::build::{blend, Build};
-use super::cloth::{reach, ridge, taut, Row};
+use super::cloth::{reach, ridge, smooth_path, taut, Row};
 use super::coat::{grain, grained};
-use super::hair::Hairline;
+use super::hair::{place, Hairline};
 use super::hats::{bare, button, cap, colored, drawn, held, ribbon, Cloths};
 use super::math::{
     add, apart, bump, clamp, dot, len, mix, mixv, mul, noise, step, sub, unit, Curve, RAD, V3,
@@ -154,8 +154,48 @@ pub(super) fn kerchief(
             [s * 0.07, -0.72, 0.38],
             [s * 0.1, -0.92, 0.38],
         ];
-        ribbon(scene, b, (cloth, "hat"), &pts, 0.05, 0.3);
+        hanging(scene, b, cloth, &pts, 0.05);
     }
+}
+
+/// An end of cloth that hangs over the wrap: it keeps its way down and across, and where the wrap reaches further
+/// forward than it was tied it lies on the wrap, so it does not go into what is on the chest.
+fn hanging(scene: &mut Scene, b: &Build, mat: usize, pts: &[V3], wide: f64) {
+    let Some(range) = b.wrapped.clone() else {
+        return;
+    };
+    let [across, up, ahead] = b.k.f.chest;
+    let placed: Vec<V3> = pts.iter().map(|p| place(b, *p)).collect();
+    let width = wide * b.k.m.h;
+    let (mut way, mut outs) = (Vec::new(), Vec::new());
+    for p in smooth_path(&placed, 9) {
+        let mut near = [(f64::MAX, 0.0, ahead); 3];
+        for v in &scene.vertices[range.clone()] {
+            let n = v.slope.map(f64::from);
+            if dot(n, ahead) <= 0.0 {
+                continue;
+            }
+            let d = sub(v.place(), p);
+            let off = dot(d, across).powi(2) + dot(d, up).powi(2);
+            if off < near[2].0 {
+                near[2] = (off, dot(d, ahead), n);
+                near.sort_by(|a, b| a.0.total_cmp(&b.0));
+            }
+        }
+        let (mut sum, mut all, mut n) = (0.0, 0.0, [0.0; 3]);
+        for (off, deep, slope) in near.into_iter().filter(|q| q.0 < f64::MAX) {
+            let much = 1.0 / (off + 1e-6);
+            (sum, all) = (sum + deep * much, all + much);
+            n = add(n, mul(slope, much));
+        }
+        if all > 0.0 {
+            // only ever forward, out of the cloth: drawn back it would go behind the chin
+            let deep = (sum / all + width * 0.3 + 0.004).max(0.0);
+            way.push(add(p, mul(ahead, deep)));
+            outs.push(unit(n));
+        }
+    }
+    scene.lock("hat", mat, &way, &outs, |_| width, 0.0, 0.3);
 }
 
 pub(super) fn hood(scene: &mut Scene, b: &mut Build, c: &Cloths, low: Hairline, wrap: Option<f64>) {
@@ -202,6 +242,13 @@ pub(super) fn hood(scene: &mut Scene, b: &mut Build, c: &Cloths, low: Hairline, 
 /// How many steps round the body a wrap is measured in.
 const ROUND_STEPS: usize = 40;
 
+/// How much higher than its number says a row of the trunk lies: the rows near the neck move with the slope of the
+/// shoulders. Taken at the side.
+pub(super) fn rise(b: &Build, y: f64) -> f64 {
+    let side = sub(b.trunk.at(90.0, y)[0], axis(&b.k, b.up, y));
+    dot(side, b.k.f.chest[1])
+}
+
 /// Cloth from the head down round the neck and over the shoulders; a cloak goes over it.
 pub(super) fn hat_wrap(
     scene: &mut Scene,
@@ -218,7 +265,9 @@ pub(super) fn hat_wrap(
     let rows: Vec<Row> = (0..=16)
         .map(|i| {
             let y = mix(1.07, low - 0.12, f64::from(i) / 16.0);
+            // the rows of the trunk near the neck lie higher or lower than their number says: taken at the side
             let c = axis(&b.k, b.up, y);
+            let c = add(c, mul(chest[1], rise(b, y)));
             let dirs = (0..=ROUND_STEPS)
                 .map(|k| {
                     let angle = (k * 360 / ROUND_STEPS) as f64 - 180.0;
@@ -267,6 +316,7 @@ pub(super) fn hat_wrap(
         let y = mix(1.06, low + points - 0.05 * bump(d, 50.0), (v - 0.35) / 0.65);
         let on = under.trunk.at(angle, y)[0];
         let c = axis(&under.k, under.up, y);
+        let c = add(c, mul(chest[1], rise(under, y)));
         let q = sub(on, c);
         let flat = sub(q, mul(chest[1], dot(q, chest[1])));
         let i = clamp((1.07 - y) / (1.19 - low) * 16.0, 0.0, 15.999);
@@ -284,9 +334,11 @@ pub(super) fn hat_wrap(
         );
         let r = len(flat).max(out)
             + lift * 0.6
-            + 0.004
+            + 0.007
             + folds * 0.009 * ridge(noise(angle * 0.04, y * 4.0 + angle * 0.01));
-        add(c, mul(unit(flat), r))
+        // as high as the cloth under it, which dips before the throat and is bowed behind
+        let high = mul(chest[1], dot(q, chest[1]));
+        add(add(c, high), mul(unit(flat), r))
     });
     b.wrapped = Some(start..scene.vertices.len());
 }

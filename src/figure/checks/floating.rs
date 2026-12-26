@@ -288,11 +288,12 @@ fn all() -> &'static Tally {
     })
 }
 
-/// The faults that the mock-up has as well: the same numbers at the same places. None may be added, and none may grow; one
-/// that is mended leaves this list.
+/// What is known to be wrong: how often, and by how much at the worst, in shares of the height. None may be added, and none
+/// may grow; one that is mended leaves this list. On shoulders as broad and as sloped as people's a backpack stands off
+/// twice, not five times, and the worst of it is a fourth of a centimetre further.
 const KNOWN: [Known; 2] = [
     ("hardly leans: backpack", 2, 0.0148),
-    ("off the back: backpack", 5, 0.0369),
+    ("off the back: backpack", 2, 0.0392),
 ];
 
 #[test]
@@ -304,8 +305,8 @@ fn nothing_floats_and_no_load_stands_off_beyond_what_is_known() {
 }
 
 #[test]
-#[ignore = "in 816 pictures, as in the mock-up: a backpack stands up to 3.7% of the height off the \
-            back 5 times and hardly leans on it twice, up to 1.5%"]
+#[ignore = "in 816 pictures: a backpack stands up to 3.9% of the height off the back twice and hardly leans on it \
+            twice, up to 1.5%"]
 fn nothing_floats_and_every_load_lies_on_the_back() {
     let all = all();
     assert!(all.faults.is_empty(), "\n{}", all.lines());

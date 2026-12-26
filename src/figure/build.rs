@@ -3,10 +3,10 @@ use super::actor::{Actor, Body};
 use super::cloth::{tube, Tube};
 use super::clothes::Clothes;
 use super::math::{
-    add, apart, app, bump, clamp, dot, mixv, mm, mul, noise, rx, ry, step, sub, unit, M3, RAD,
+    add, apart, app, bump, clamp, dot, len, mixv, mm, mul, noise, rx, ry, step, sub, unit, M3, RAD,
     ROUND, V3,
 };
-use super::person::{Colors, Person, Rgb};
+use super::person::{Colors, Hat, Person, Rgb};
 use super::picture::{Frame, Marks, Painter, Picture};
 use super::pose::{Pose, Skeleton, L, R};
 use super::scene::{Drawing, Scene, Stuff, Vertex};
@@ -219,18 +219,32 @@ impl<'a> Build<'a> {
         )
     }
 
-    fn neck(&self, scene: &mut Scene) {
+    /// The two ends of the neck: low in the trunk and high in the head. A neck leans forward.
+    fn neck_line(&self) -> [V3; 2] {
         let (a, b) = (axis(&self.k, self.up, 0.86), self.at(0.0, -0.2, -0.07));
+        let lean = len(sub(b, a)) * (self.who.style.stoop * RAD).tan();
+        let ahead = self.k.f.chest[2];
+        // more of it goes to the foot, so that the top stays under the chin
+        [sub(a, mul(ahead, 0.6 * lean)), add(b, mul(ahead, 0.4 * lean))]
+    }
+
+    /// How thick the neck is half way up: thinner on a child, and as thick as the person's own.
+    fn neck_radius(&self) -> f64 {
+        let (own, young) = (self.who.person.neck, self.who.person.young());
+        self.r(0.0355) * own * (1.0 - 0.25 * young) * self.who.style.throat
+    }
+
+    fn neck(&self, scene: &mut Scene) {
+        let [a, b] = self.neck_line();
         let make = Tube::new(9.0, 14.0, self.k.f.chest[0]);
         let way = move |v: f64| [mixv(a, b, v), unit(sub(b, a))];
-        // thinner on a child, and as thick as the person's own
-        let (own, young) = (self.who.person.neck, self.who.person.young());
+        let radius = self.neck_radius();
+        // a thick neck widens less at its foot, which stays inside the trunk
+        let flare = (0.22 - 0.6 * (self.who.style.throat - 1.0)).clamp(0.06, 0.22);
         tube(scene, "neck", self.mats.skin, &way, &make, |v, a| {
             let cord = 0.09 * bump(apart(a, 0.0) - 38.0, 14.0) * bump(v - 0.6, 0.4);
-            self.r(0.0355)
-                * own
-                * (1.0 - 0.25 * young)
-                * (1.0 + 0.22 * (1.0 - step(0.0, 0.5, v)))
+            radius
+                * (1.0 + flare * (1.0 - step(0.0, 0.5, v)))
                 * (1.0 + cord)
         });
     }
@@ -261,6 +275,8 @@ fn figure(scene: &mut Scene, who: &Actor, pose: &Pose, clock: f64, seen: &Seen) 
         bust: who.person.bust,
         waist: who.person.waist,
         walks: who.action.moves(),
+        throat: b.neck_radius(),
+        nape: b.neck_line(),
         k: &b.k,
         past: &b.past,
         up: b.up,
@@ -280,6 +296,10 @@ fn figure(scene: &mut Scene, who: &Actor, pose: &Pose, clock: f64, seen: &Seen) 
     dress::trimmings(scene, &mut b);
     b.trimmings = laid.end..scene.vertices.len();
     b.lying.mark(scene, laid, None);
+    // hair lies over the collar and the fur, not in them; a coif covers both
+    if who.person.hat != Hat::Coif {
+        b.lying.mark(scene, b.trimmings.clone(), None);
+    }
     b.lying
         .mark(scene, arms, Some(&[b.k.j.shoulder[L], b.k.j.shoulder[R]]));
     b.lying.settle();
