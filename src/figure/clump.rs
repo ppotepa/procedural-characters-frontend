@@ -137,12 +137,13 @@ pub fn streaks(u: f64, v: f64, hit: &mut Hit, paint: &Paint) {
             hit.mat = other;
         }
     }
-    // thin hair lets the skin show between its strands, in fine broken threads: all over what lies on the skull, and
-    // only at the roots of what leaves it
+    // thin hair lets the skin show between its strands, in fine broken threads: on the skull most where the hair
+    // begins and none where the mass ends, as hair thins on top and not at the nape, and only at the roots of
+    // what leaves the head
     if let Some((skin, share)) = paint.thin {
         let thread = (w * GAPS).floor();
         let near = if kind == 1.0 {
-            0.8
+            0.8 * (1.0 - step(0.5, 0.95, t))
         } else {
             // (each gap closes at its own length, so that they end in no line)
             1.0 - step(0.0, 0.06 + 0.3 * hash(thread * 9.17 + 2.3), t)
