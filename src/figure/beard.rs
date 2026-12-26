@@ -3,7 +3,7 @@
 //! in a taper where that goes to nothing. What is longer than the mass hangs from the chin as one closed body whose
 //! lower edge follows the outline, and may end in plaits. The shade of stubble on the skin reads the same field.
 use super::build::Build;
-use super::clump::{clump, Shape, BUNDLE, PLAIN};
+use super::clump::{clump, Shape, BUNDLE, COIL, CURL, PLAIN, SPAN};
 use super::hair::{free, place, plait};
 use super::hairdo::{Moustache, Outline, Whiskers};
 use super::lying::Fall;
@@ -59,6 +59,7 @@ fn clamped(w: Whiskers) -> Whiskers {
         neck: long(w.neck),
         high: held(w.high, Whiskers::HIGH),
         shade: held(w.shade, Whiskers::SHARE),
+        curl: held(w.curl, Whiskers::SHARE),
         ..w
     }
 }
@@ -70,6 +71,48 @@ const MASS: f64 = 0.2;
 /// The chin longer than this hangs below itself as one closed body; a patch longer than this as a small tuft.
 const HANGS: f64 = 0.06;
 const TUFT: f64 = 0.05;
+
+/// Above this much curl the beard is painted with large curls, above this much with small ones, as the hair of the
+/// head is.
+const CURLED: f64 = 0.35;
+const COILED: f64 = 0.75;
+
+/// The paint of a beard too curly to show strands, if it is one.
+fn grain(curl: f64) -> Option<f64> {
+    if curl > COILED {
+        Some(COIL)
+    } else {
+        (curl > CURLED).then_some(CURL)
+    }
+}
+
+/// Where curls are painted: `across` and up, both in head heights.
+fn curls(kind: f64, across: f64, up: f64) -> [f64; 2] {
+    let fine = 1.2 / BUNDLE;
+    [
+        across * fine,
+        kind + clamp(0.5 + up * fine / SPAN, 0.0, 1.0),
+    ]
+}
+
+/// Round lobes of a size, 0 between them and 1 on top of one.
+fn lobes(p: V3, size: f64) -> f64 {
+    let q = p.map(|x| x / size);
+    let cell = q.map(f64::floor);
+    let mut top: f64 = 0.0;
+    for n in 0..27 {
+        let c = [
+            cell[0] + f64::from(n % 3) - 1.0,
+            cell[1] + f64::from(n / 3 % 3) - 1.0,
+            cell[2] + f64::from(n / 9) - 1.0,
+        ];
+        let k = c[0] * 7.13 + c[1] * 31.77 + c[2] * 113.19;
+        let at = [0.0, 3.7, 8.9].map(|j| 0.2 + 0.6 * noise(k + j, k * 0.37 + j));
+        let d = len(sub(q, [c[0] + at[0], c[1] + at[1], c[2] + at[2]]));
+        top = top.max((1.0 - (d / 0.85).powi(2)).max(0.0).sqrt());
+    }
+    top
+}
 
 /// The height of the lower edge of the jaw at a longitude away from the front.
 fn edge(d: f64) -> f64 {
@@ -352,21 +395,35 @@ fn mass(scene: &mut Scene, b: &Build, w: &Whiskers) {
             aside,
             step(0.0, 0.6, under),
         ));
-        outward.push(app(&head, out));
+        // what grows under the jaw takes the light from before, as one low mass, not as the underside of the jaw
+        let low_neck =
+            step(0.0, 0.6, under) * clamp(w.neck / 0.025, 0.0, 1.0) * step(84.0, 56.0, d);
+        let before = unit([p[0], -0.05, p[2] + 0.2]);
+        outward.push(app(&head, unit(mixv(out, before, 0.65 * low_neck))));
         heights.push(y);
         bare.push(at.cover < 0.08);
         // lumps that neighbours share
         let lumps = 0.92 + 0.16 * noise(lon * 0.04 + 3.0, y * 8.0);
         let chin = at.chin.min(MASS);
+        // curls swell in round lobes, larger on a longer beard, and stand further off
+        let swell = if w.curl > 0.0 {
+            let size = mix(0.075, 0.12, step(0.05, 0.3, at.long));
+            let much = 0.022 + 0.1 * at.long.min(MASS);
+            w.curl * (0.006 + much * (lobes(p, size) - 0.35))
+        } else {
+            0.0
+        };
         // where it ends it goes into the skin, gradually
         let thick = mix(
             -0.012,
-            (0.008 + 0.22 * at.long.min(MASS) + 0.04 * chin) * lumps,
+            (0.008 + 0.22 * at.long.min(MASS) + 0.04 * chin) * lumps + swell,
             taper,
         );
         // where a body hangs from the chin it is the chin's hair, and the mass under it lies flat: no rim round its top
-        let covered =
-            step(HANGS, HANGS + 0.08, w.chin) * step(30.0, 16.0, d) * step(-0.35, -0.39, y);
+        let covered = (1.0 - w.curl)
+            * step(HANGS, HANGS + 0.08, w.chin)
+            * step(30.0, 16.0, d)
+            * step(-0.35, -0.39, y);
         let mut q = add(p, mul(out, mix(thick, thick.min(0.006), covered)));
         if w.outline == Outline::Square {
             // full corners
@@ -388,6 +445,10 @@ fn mass(scene: &mut Scene, b: &Build, w: &Whiskers) {
             strands[i % nc],
             PLAIN + clamp((-0.05 - heights[i]) / 0.5, 0.0, 1.0),
         ];
+        let on = match grain(w.curl) {
+            Some(kind) => curls(kind, lons[i % nc] * RAD * 0.36, heights[i]),
+            None => on,
+        };
         v.on = on.map(|x| x as f32);
     }
     // a beard is only where it grows: what lies wholly in the skin is none
@@ -426,13 +487,22 @@ fn hanging(scene: &mut Scene, b: &Build, w: &Whiskers) -> f64 {
     const ROWS: usize = 12;
     const COLS: usize = 20;
     let (h, head) = (b.k.m.h, b.k.f.head);
-    let drop = (w.chin - HANGS) * 0.95;
+    // curls hang shorter and stand wider
+    let drop = (w.chin - HANGS) * 0.95 * (1.0 - 0.28 * w.curl);
     let grow = step(HANGS, HANGS + 0.08, w.chin);
     let side = w.jaw.max(w.cheeks).min(0.2);
     let short = w.chin.min(MASS);
-    let wide = (0.095 + 0.22 * side + 0.08 * short + 0.02 * drop.min(0.5)) * mix(0.6, 1.0, grow);
+    let wide = (0.095 + 0.22 * side + 0.08 * short + 0.02 * drop.min(0.5))
+        * mix(0.6, 1.0, grow)
+        * (1.0 + 0.18 * w.curl)
+        * if w.outline == Outline::Square {
+            1.3
+        } else {
+            1.0
+        };
     // half its depth
-    let deep = (0.07 + 0.12 * short + 0.04 * side + 0.01 * drop.min(0.6)) * grow;
+    let deep =
+        (0.07 + 0.12 * short + 0.04 * side + 0.01 * drop.min(0.6)) * grow * (1.0 + 0.12 * w.curl);
     // where its middle lies before the chin, so that its front stands before whatever grows there
     let middle = 0.335 + 0.09 * short;
     // how far each place across reaches below the chin, and how wide the beard is there on the way
@@ -440,16 +510,19 @@ fn hanging(scene: &mut Scene, b: &Build, w: &Whiskers) -> f64 {
         let x = x.abs();
         let share = match w.outline {
             Outline::Round => 1.0 - 0.42 * x * x,
-            Outline::Square => 0.96 - 0.05 * x.powi(8),
+            // full below, its corners round, rising toward the jaw
+            Outline::Square => 1.0 - 0.1 * x * x - 0.3 * x.powi(6),
             Outline::Point => 1.2 - 0.8 * x,
             Outline::Fork => 0.5 + 0.7 * bump(x - 0.55, 0.28),
         };
+        // curls end in no point and no straight line
+        let share = mix(share, 1.0 - 0.3 * x * x, w.curl);
         (drop + 0.015) * share
     };
     let spread = |t: f64| -> f64 {
         match w.outline {
             Outline::Round => 1.0 + 0.1 * (t * 2.6).sin() - 0.45 * t.powi(3),
-            Outline::Square => 1.0 + 0.04 * t - 0.08 * t.powi(4),
+            Outline::Square => 1.04 - 0.1 * t - 0.16 * t.powi(4),
             Outline::Point => 1.02 - 0.8 * t.powf(1.5),
             Outline::Fork => 1.0 + 0.04 * t - 0.25 * t.powi(4),
         }
@@ -458,13 +531,17 @@ fn hanging(scene: &mut Scene, b: &Build, w: &Whiskers) -> f64 {
     let mut lowest = 0.0_f64;
     for c in 0..=COLS {
         let x = ((c as f64 / COLS as f64 * 360.0 - 180.0) * RAD).sin();
-        let bottom = -0.5 - reach(x);
+        // the lower edge of curls is scalloped: every second column hangs a lobe
+        let around = (c as f64 / COLS as f64 * 360.0 - 180.0) * RAD;
+        let bottom =
+            -0.5 - reach(x) - w.curl * (0.004 + 0.06 * drop.min(0.5)) * (10.0 * around).cos();
         lowest = lowest.min(bottom);
         let pts: Vec<V3> = (0..9)
             .map(|k| {
                 let t = f64::from(k) / 8.0;
                 // out of the chin at the top, then down before it and a little forward
-                let across = x * wide * spread(t) * mix(0.75, 1.0, step(0.0, 0.3, t));
+                let swells = 1.0 + 0.16 * w.curl * (t * 13.0).sin();
+                let across = x * wide * spread(t) * mix(0.75, 1.0, step(0.0, 0.3, t)) * swells;
                 let forward = mix(0.3, middle, step(0.0, 0.2, t)) - 0.06 * x * x + 0.035 * t;
                 free(
                     b,
@@ -503,6 +580,12 @@ fn hanging(scene: &mut Scene, b: &Build, w: &Whiskers) -> f64 {
         // full in the middle, closed at the sides and at the end
         let full = (1.0 - t.powi(5)).max(0.0).sqrt() * step(0.0, 0.1, t);
         let lumps = 0.85 + 0.3 * noise(x * 3.3 + 7.0, t * 4.0);
+        let lumps = if w.curl > 0.0 {
+            let at = [x * wide, mix(-0.376, lowest, t), face * deep];
+            lumps * (1.0 + mix(0.45, 0.9, step(0.1, 0.5, drop)) * w.curl * (lobes(at, 0.11) - 0.45))
+        } else {
+            lumps
+        };
         let off = deep * h * full * lumps * if face > 0.0 { face } else { face * 0.75 };
         let way_out = add(mul(out, face), mul(across, around.sin() * -0.7));
         outward.push(unit(add(way_out, mul(along, step(0.6, 1.0, t)))));
@@ -523,8 +606,8 @@ fn hanging(scene: &mut Scene, b: &Build, w: &Whiskers) -> f64 {
         let mut n = unit(mixv(n, radial, merged));
         // the sides and the back take the light as the hair on the jaw beside them does, not as the inside of a cup
         let turned = step(0.6, -0.2, around.cos());
-        let beside = app(&head, unit([x, 0.25, 0.15]));
-        n = unit(mixv(n, beside, 0.85 * turned));
+        let beside = app(&head, unit([x * 0.5, 0.3, 0.6]));
+        n = unit(mixv(n, beside, 0.75 * turned));
         v.slope = n.map(|x| x as f32);
         // the strands run on from those of the mass: counted by the way round the face, shaded by the height
         let t = r as f64 / (ROWS - 1) as f64;
@@ -534,6 +617,10 @@ fn hanging(scene: &mut Scene, b: &Build, w: &Whiskers) -> f64 {
             round * STRANDS / BUNDLE,
             PLAIN + clamp((-0.05 - y) / 0.5, 0.0, 1.0),
         ];
+        let on = match grain(w.curl) {
+            Some(kind) => curls(kind, round * 0.36, y),
+            None => on,
+        };
         v.on = on.map(|x| x as f32);
     }
     lowest
@@ -594,7 +681,7 @@ fn moustache(scene: &mut Scene, b: &Build, w: &Whiskers) {
     let hangs = matches!(w.moustache, Moustache::Drooping | Moustache::Horseshoe);
     let long_ends = if hangs { step(0.2, 0.36, droop) } else { 0.0 };
     let blunt = blunt * (1.0 - long_ends);
-    let half = half * mix(1.0, 1.6, long_ends);
+    let half = mix(half, half.max(0.042 / thick.max(0.5)), long_ends);
     // over a beard the heavy one lies on it as one mass with it
     let heavy = if w.moustache == Moustache::Walrus {
         step(0.02, 0.1, w.chin.max(w.cheeks).max(w.jaw))
@@ -604,7 +691,7 @@ fn moustache(scene: &mut Scene, b: &Build, w: &Whiskers) {
     let flat = mix(flat, 0.5, heavy);
     // the points are thick only so far, so that their middle stays over the lips
     let flat = if w.moustache == Moustache::Points {
-        0.55
+        0.7
     } else {
         flat
     };
@@ -634,7 +721,9 @@ fn moustache(scene: &mut Scene, b: &Build, w: &Whiskers) {
                 }
                 Moustache::Pencil => [out(t), -0.284 - (droop + 0.02) * t * t],
                 // one straight line from under the nose to the point
-                Moustache::Points | Moustache::Chevron => [out(t), -0.262 - 0.4 * droop * t],
+                Moustache::Points | Moustache::Chevron => {
+                    [out(t), (-0.262 - 0.4 * droop * t).max(-0.375)]
+                }
                 Moustache::Horseshoe => {
                     // along the lip to the corner of the mouth, then straight down
                     let bottom = -0.37 - 0.33 * clamp(droop, 0.0, 0.4);
@@ -660,7 +749,7 @@ fn moustache(scene: &mut Scene, b: &Build, w: &Whiskers) {
             let lat = (2.0 * y.max(mix(-0.33, -0.47, long_ends))).asin() / RAD;
             // the points run straight out to the side as seen from before; the others follow the cheek
             let straight = w.moustache == Moustache::Points;
-            let lon = if straight {
+            let lon = if straight && droop < 0.16 {
                 beside(skull, x, lat)
             } else if long_ends > 0.0 {
                 let mouth = round(skull, x, (2.0 * y.max(-0.33)).asin() / RAD);
@@ -679,7 +768,7 @@ fn moustache(scene: &mut Scene, b: &Build, w: &Whiskers) {
                 0.0
             };
             let lies = if straight {
-                0.85
+                0.55
             } else {
                 mix(1.0, 0.45, long_ends * t)
             };
@@ -692,7 +781,9 @@ fn moustache(scene: &mut Scene, b: &Build, w: &Whiskers) {
             if straight {
                 // where the face turns away under them they go on, and leave it
                 let line = skull.on(0.0, lat)[2] + gap - 0.7 * x * t.sqrt();
-                q = [s * x.max(r[0].abs()), y, q[2].max(line)];
+                let straight_out = [s * x.max(r[0].abs()), y, q[2].max(line)];
+                // points that droop keep to the face, or they would hang in the air and shade the neck
+                q = mixv(straight_out, q, step(0.08, 0.24, droop));
             }
             pts.push(place(b, q));
             outs.push(app(&head, if straight { [0.0, 0.0, 1.0] } else { u }));
@@ -710,12 +801,36 @@ fn moustache(scene: &mut Scene, b: &Build, w: &Whiskers) {
         clump(scene, "beard", b.mats.beard, &pts, &outs, shape);
         // the points thin evenly from the middle on; so do the ends of a plain one that reaches far
         let thins = match w.moustache {
-            Moustache::Points => 1.0,
+            Moustache::Points => 0.85,
             Moustache::Plain => step(0.24, 0.34, wide),
             _ => 0.0,
         };
         if thins > 0.0 {
             taper(&mut scene.vertices[start..], &pts, thins);
+        }
+        if w.curl > 0.0 {
+            curly(&mut scene.vertices[start..], &pts, w.curl);
+        }
+    }
+}
+
+/// Curls on a clump: it swells in lobes below, past its middle part, and is painted as the beard is.
+fn curly(vertices: &mut [Vertex], pts: &[V3], curl: f64) {
+    let n = pts.len();
+    for v in vertices {
+        let t = clamp(f64::from(v.on[1]) - PLAIN, 0.0, 1.0);
+        let x = t * (n - 1) as f64;
+        let i = (x.floor() as usize).min(n - 2);
+        let way = mixv(pts[i], pts[i + 1], x - i as f64);
+        let mut at = v.at.map(f64::from);
+        if at[1] < way[1] {
+            let swell = 0.45 * curl * (t * 10.0).sin().abs() * step(0.2, 0.4, t);
+            at = mixv(way, at, 1.0 + swell);
+            v.at = at.map(|x| x as f32);
+        }
+        if let Some(kind) = grain(curl) {
+            let across = f64::from(v.on[0]) * BUNDLE;
+            v.on = curls(kind, across, t * 0.3).map(|x| x as f32);
         }
     }
 }
@@ -788,7 +903,9 @@ fn chevron(scene: &mut Scene, b: &Build, w: &Whiskers) {
         let far = k * w.wide;
         // the lower edge is level over the mouth and falls toward the end; the upper one slants down to meet it
         let fall = 0.45 * (w.droop + 0.05) * step(0.45, 1.0, k);
-        let low = -0.297 - fall;
+        // over curls its lower edge is lobed, past the middle of the mouth
+        let lobed = w.curl * 0.014 * (k * 9.4).sin().abs() * step(0.3, 0.45, k);
+        let low = -0.297 - fall - lobed;
         let high = tall * (1.0 - 0.38 * step(0.15, 1.0, k));
         let around = r as f64 / AROUND as f64 * std::f64::consts::TAU;
         let (sin, cos) = around.sin_cos();
@@ -812,10 +929,13 @@ fn chevron(scene: &mut Scene, b: &Build, w: &Whiskers) {
         };
         // all of it stands clear of the lip and the foot of the nose
         let gap = 0.022 * grow + on_beard + out;
-        on.push([
-            s * far * STRANDS / BUNDLE + 320.0,
-            PLAIN + clamp((-0.262 - y) / 0.12 + 0.3, 0.0, 1.0),
-        ]);
+        on.push(match grain(w.curl) {
+            Some(kind) => curls(kind, s * far, y),
+            None => [
+                s * far * STRANDS / BUNDLE + 320.0,
+                PLAIN + clamp((-0.262 - y) / 0.12 + 0.3, 0.0, 1.0),
+            ],
+        });
         place(b, [p[0] + u[0] * gap, y, p[2] + u[2] * gap])
     });
     for (i, (v, on)) in scene.vertices[start..].iter_mut().zip(on).enumerate() {
