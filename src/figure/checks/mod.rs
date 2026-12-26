@@ -13,6 +13,7 @@ mod hair;
 mod hats;
 mod heads;
 mod looks;
+mod moves;
 mod moving;
 mod resting;
 mod serving;
