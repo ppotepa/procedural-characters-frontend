@@ -3,7 +3,7 @@ use super::super::math::{len, rx, sub};
 use super::super::person::{Bond, Feelings, Held, Person};
 use super::super::pose::{Skeleton, L, R};
 use super::super::style::Style;
-use super::{facing, pair_at, pair_up, seen, toward};
+use super::{facing, pair_at, pair_at_met, pair_up, seen, toward};
 
 /// What the first holds toward the second in some scenes: nothing, friendship, fear, a grudge, hostility.
 fn ties() -> [Bond; 5] {
@@ -178,4 +178,39 @@ fn one_who_is_met_looks_at_the_other_most_of_the_time() {
     who.talk = true;
     let speaks = share(&who, true, false);
     assert!((0.6..=0.8).contains(&speaks), "{speaks}");
+}
+
+#[test]
+fn one_who_is_met_keeps_the_head_with_the_other_while_the_eyes_leave() {
+    let (style, feel) = (Style::PLAIN, Feelings::default());
+    let persons = [5, 6].map(|n| Person {
+        held: Held::None,
+        ..Person::someone(n)
+    });
+    let [a, b] = [&persons[0], &persons[1]].map(|p| Actor::new(&style, p, &feel, Action::Idle));
+    let (bond, s) = (Bond::default(), toward(Bond::default()));
+    let gap = chosen(&pair_up(&a, &b, bond, bond, 0.0));
+    let two = pair_at_met(&a, &b, bond, bond, gap, [false, true]).expect("room");
+    let one = &two[1];
+    // two minutes: how much the eyes are on the other, where the head is turned, and the eyes in the head
+    let moments: Vec<(f64, f64, f64)> = (0..1200)
+        .map(|n| {
+            let clock = f64::from(n) * 0.1;
+            let p = one.pose(clock);
+            let head = p.pelvis[1] + p.spine[1] + p.chest[1] + p.neck[1] + p.head[1];
+            (seen(one, &s, true, false, clock), head, p.eyes[0])
+        })
+        .collect();
+    let mean = |v: Vec<f64>| v.iter().sum::<f64>() / v.len() as f64;
+    let to = mean(moments.iter().filter(|m| m.0 > 0.99).map(|m| m.1).collect());
+    let away: Vec<&(f64, f64, f64)> = moments.iter().filter(|m| m.0 < 0.5).collect();
+    assert!(away.len() > 100, "{}", away.len());
+    // without it the head goes where an idle glance takes it: 21 degrees from the other on the average
+    let off = mean(away.iter().map(|m| (m.1 - to).abs().to_degrees()).collect());
+    assert!(
+        off < 14.0,
+        "the head is {off} degrees from the other while the eyes are away"
+    );
+    let eyes = away.iter().fold(0.0f64, |most, m| most.max(m.2.abs()));
+    assert!(eyes > 0.2, "the eyes of one who is met never leave: {eyes}");
 }

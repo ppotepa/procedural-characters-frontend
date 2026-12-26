@@ -454,7 +454,13 @@ impl Meeting<'_, '_> {
         let (s, k, who) = (&self.s, self.k, self.now);
         let see = seen(who, s, self.met, self.you.talk, clock);
         let shy = (s.fear.max(0.7 * s.grudge).max(0.5 * s.dislike) * (1.0 - s.host)).min(1.0);
-        let seeing = self.weigh(see * (0.92 + 0.08 * s.like));
+        // one who is met keeps the head with the other while the eyes leave them for a moment
+        let stays = if self.met {
+            STAYS * (1.0 - see) * (1.0 - shy)
+        } else {
+            0.0
+        };
+        let seeing = self.weigh(see * (0.92 + 0.08 * s.like) + stays);
         let away = self.weigh((1.0 - see) * shy);
         let eye = who.from_scene(head_of(&self.you));
         let mine = who.from_scene(head_of(who));
@@ -468,6 +474,8 @@ impl Meeting<'_, '_> {
         let (cy, cx) = (now(p, 1), now(p, 0));
         let wrap = |a: f64| a - ROUND * (a / ROUND + 0.5).floor();
         let turn = wrap(wy - cy) * seeing + wrap(wy - side * 1.25 - cy) * away;
+        // the eyes go where the head would have gone
+        p.eyes[0] = clamp(p.eyes[0] - wrap(wy - cy) * self.weigh(stays), -0.5, 0.5);
         let nod = (wx - cx) * seeing + (0.3 - cx) * away;
         // the neck goes 65 degrees and no further; the chest takes the rest
         let turn = clamp(turn, -2.0, 2.0);
@@ -494,6 +502,9 @@ impl Meeting<'_, '_> {
         }
     }
 }
+
+/// How much of the way to the other the head of one who is met stays turned while the eyes are away.
+const STAYS: f64 = 0.7;
 
 /// How much the eyes are on the other now: 1 on them, 0 away.
 fn seen(who: &Actor, s: &Toward, met: bool, you_talk: bool, clock: f64) -> f64 {
