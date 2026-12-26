@@ -17,6 +17,14 @@ pub(super) enum Extra {
     LowBun,
 }
 
+/// What a cut has over the brow besides what its locks do there.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Bangs {
+    None,
+    /// Two lobes from a parting in the middle, down to the cheekbones.
+    Curtains,
+}
+
 /// How a cut grows: `count` locks of `len` and `width` (none: only roots); `lift`: how full; `fall`: how soon it hangs;
 /// `fringe`: how low over the brow.
 #[derive(Clone, Copy)]
@@ -38,6 +46,9 @@ pub(super) struct CutStyle {
     pub wave: Option<[f64; 2]>,
     pub steps: usize,
     pub extra: Extra,
+    pub bangs: Bangs,
+    /// How far the person has gone bald, 0 to 7: it is the person's, whatever the cut.
+    pub bald: f64,
 }
 
 fn locks(low: Hairline, run: Run, count: f64, len: f64, width: f64, lift: f64) -> CutStyle {
@@ -58,6 +69,8 @@ fn locks(low: Hairline, run: Run, count: f64, len: f64, width: f64, lift: f64) -
         wave: None,
         steps: 0,
         extra: Extra::None,
+        bangs: Bangs::None,
+        bald: 0.0,
     }
 }
 
@@ -72,6 +85,7 @@ pub(super) fn style_of(cut: Cut) -> CutStyle {
     use Run::{Back, Centre, Down, Forward, Side};
     match cut {
         Cut::Crop => CutStyle {
+            bangs: Bangs::Curtains,
             messy: 0.3,
             stop: Some(-0.06),
             ..locks(
@@ -96,6 +110,7 @@ pub(super) fn style_of(cut: Cut) -> CutStyle {
             )
         },
         Cut::Ponytail => CutStyle {
+            bangs: Bangs::Curtains,
             extra: Extra::Ponytail,
             ..locks(
                 |d| line(d, 44.0, 6.0, -28.0),
@@ -223,6 +238,7 @@ pub(super) fn style_of(cut: Cut) -> CutStyle {
             ..locks(|d| line(d, 43.0, 4.0, -28.0), Back, 170.0, 1.45, 0.04, 0.05)
         },
         Cut::HighTail => CutStyle {
+            bangs: Bangs::Curtains,
             extra: Extra::HighTail,
             ..locks(
                 |d| line(d, 44.0, 8.0, -24.0),

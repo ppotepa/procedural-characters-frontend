@@ -199,6 +199,8 @@ pub struct Person {
     pub age: f64,
     /// How grey the hair is, 0 to 1; without it the age says.
     pub grey: Option<f64>,
+    /// How far the hair has gone, whatever the cut: 0 none, 3 deep temples, 5 a narrow bridge, 7 a wreath.
+    pub balding: f64,
     /// Their own way of moving: any number from 0 to 999. All that differs by chance follows from it.
     pub gait: f64,
     pub bearing: Bearing,
@@ -249,6 +251,7 @@ impl Person {
         neck: 1.0,
         age: 30.0,
         grey: None,
+        balding: 0.0,
         gait: 0.0,
         bearing: Bearing::Plain,
         skill: 60.0,

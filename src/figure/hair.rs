@@ -1,10 +1,11 @@
 //! Hair: locks that grow on the skull, fall, and lie on what is worn. Places on a head are in head heights from its
 //! middle: to the person's left, up, to the front.
 use super::build::Build;
-use super::cuts::{style_of, CutStyle, Extra};
+use super::clump::{clump, Shape, BUNDLE, CAP, PLAIN};
+use super::cuts::{style_of, Bangs, CutStyle, Extra};
 use super::hats::{self, Covered};
 use super::math::{
-    add, app, clamp, cross, dot, hash, mix, mixv, mul, noise, step, sub, unit, RAD, V3,
+    add, app, bump, clamp, cross, dot, hash, len, mix, mixv, mul, noise, step, sub, unit, RAD, V3,
 };
 use super::person::{Cut, Person};
 use super::scene::{Hit, Scene, Sheet, Stuff};
@@ -37,6 +38,47 @@ pub struct Scalp {
     pub low: Hairline,
     pub high: Option<Hairline>,
     pub thin: f64,
+    /// How far the person has gone bald, 0 to 7.
+    pub bald: f64,
+}
+impl Scalp {
+    /// How many degrees a place lies inside the hair; none grows where that is not above 0.
+    pub fn inside(&self, d: f64, lat: f64) -> f64 {
+        inside(self.low, self.high, self.bald, d, lat)
+    }
+}
+
+/// The value of one of the eight stages of going bald, and between two of them.
+fn stage(table: [f64; 8], bald: f64) -> f64 {
+    let s = clamp(bald, 0.0, 7.0);
+    let i = (s.floor() as usize).min(6);
+    mix(table[i], table[i + 1], s - i as f64)
+}
+
+/// How many degrees a place lies inside the hair of a cut on a head that has gone bald so far: the brow and the
+/// temples go back, a bare spot grows on the crown, the two meet, and at last a wreath is left.
+pub fn inside(low: Hairline, high: Option<Hairline>, bald: f64, d: f64, lat: f64) -> f64 {
+    let mut edge = lat - low(d);
+    if let Some(high) = high {
+        edge = edge.min(high(d) - lat);
+    }
+    if bald > 0.0 {
+        let brow = stage([0.0, 0.0, 2.0, 5.0, 9.0, 16.0, 30.0, 60.0], bald);
+        let temples = stage([0.0, 3.0, 9.0, 16.0, 22.0, 30.0, 40.0, 60.0], bald);
+        let back = mix(brow, temples, step(8.0, 34.0, d)) * (1.0 - step(50.0, 78.0, d));
+        let top = stage([120.0, 120.0, 120.0, 120.0, 82.0, 64.0, 46.0, 28.0], bald);
+        let spot = stage([0.0, 0.0, 0.0, 10.0, 18.0, 26.0, 36.0, 48.0], bald);
+        // the crown lies behind the top of the head
+        let (crown, at) = ([180.0 * RAD, 62.0 * RAD], [d * RAD, lat * RAD]);
+        let cos =
+            at[1].sin() * crown[1].sin() + at[1].cos() * crown[1].cos() * (at[0] - crown[0]).cos();
+        let from_crown = clamp(cos, -1.0, 1.0).acos() / RAD;
+        edge = edge
+            .min(lat - low(d) - back)
+            .min(top - lat)
+            .min(from_crown - spot);
+    }
+    edge
 }
 
 /// What of the head is under hair, for the skin beneath it, and what presses on it.
@@ -47,16 +89,19 @@ pub struct Growth {
 impl Growth {
     pub fn new(person: &Person) -> Self {
         let cut = style_of(person.cut);
+        let bald = person.balding;
         let scalp = match cut.under {
             Some((low, thin)) => Scalp {
                 low,
                 high: None,
                 thin,
+                bald,
             },
             None => Scalp {
                 low: cut.low,
                 high: cut.high,
                 thin: cut.thin.unwrap_or(0.08),
+                bald,
             },
         };
         Self { scalp }
@@ -123,13 +168,18 @@ struct Lock {
     id: usize,
 }
 
-/// The way every lock takes, on the head alone.
-fn grow(skull: &Skull, cut: &CutStyle, cover: Option<Hairline>, strands: f64) -> Vec<Lock> {
-    let wanted = cut.count * strands;
-    let total = (cut.count * strands * 2.6 + 0.5).floor() as usize;
+/// The way every clump takes, on the head alone: `wanted` of them, each about `width` wide.
+fn grow(
+    skull: &Skull,
+    cut: &CutStyle,
+    cover: Option<Hairline>,
+    wanted: f64,
+    width: f64,
+) -> Vec<Lock> {
+    let total = (wanted * 2.6 + 0.5).floor() as usize;
     let mut out = Vec::new();
     let mut made = 0.0;
-    for i in 0..total * 2 {
+    for i in 0..total * 4 {
         if made >= wanted {
             break;
         }
@@ -141,25 +191,23 @@ fn grow(skull: &Skull, cut: &CutStyle, cover: Option<Hairline>, strands: f64) ->
         let lon = from[0].atan2(from[2]) / RAD;
         let lat = y.asin() / RAD;
         let d = lon.abs();
-        if lat < (cut.low)(d)
-            || cut.high.is_some_and(|f| lat > f(d))
+        if inside(cut.low, cut.high, cut.bald, d, lat) < 0.0
             || cover.is_some_and(|f| lat > f(d) + 3.0 || d < 52.0)
         {
             continue;
         }
         made += 1.0;
-        let (pts, outs) = lock_way(
-            skull,
-            cut,
-            cover.is_some(),
-            k,
-            mul(skull.on(lon, lat), 1.005),
-        );
+        let own = Own {
+            draw: &|n| hash(k * 1.618 + n * 0.731),
+            lift: None,
+        };
+        let root = mul(skull.on(lon, lat), 1.005);
+        let (pts, outs) = lock_way(skull, cut, cover.is_some(), &own, root);
         if pts.len() > 2 {
             out.push(Lock {
                 pts,
                 outs,
-                width: cut.width * (0.8 + 0.45 * hash(k + 11.0)) / clamp(strands, 0.5, 2.0).sqrt(),
+                width: width * (0.8 + 0.45 * hash(k + 11.0)),
                 id: i % 900,
             });
         }
@@ -167,8 +215,21 @@ fn grow(skull: &Skull, cut: &CutStyle, cover: Option<Hairline>, strands: f64) ->
     out
 }
 
-/// The points of one lock from its root, and the way outward at each.
-fn lock_way(skull: &Skull, cut: &CutStyle, covered: bool, i: f64, root: V3) -> (Vec<V3>, Vec<V3>) {
+/// What a way over the head has of its own: a number from 0 to 1 for each use, and its lift, if not the cut's.
+struct Own<'a> {
+    draw: &'a dyn Fn(f64) -> f64,
+    lift: Option<f64>,
+}
+
+/// The points of one way from its root, and the way outward at each.
+fn lock_way(
+    skull: &Skull,
+    cut: &CutStyle,
+    covered: bool,
+    own: &Own,
+    root: V3,
+) -> (Vec<V3>, Vec<V3>) {
+    let draw = own.draw;
     let steps = if cut.steps > 0 {
         cut.steps
     } else if cut.len > 0.8 {
@@ -176,9 +237,11 @@ fn lock_way(skull: &Skull, cut: &CutStyle, covered: bool, i: f64, root: V3) -> (
     } else {
         6
     };
-    let long = cut.len / (steps - 1) as f64 * (0.78 + 0.4 * hash(i));
-    let lift = if covered { 0.25 } else { 1.0 } * cut.lift * (0.75 + 0.5 * hash(i + 3.0));
-    let turn_at = hash(i + 7.0) * TAU;
+    let long = cut.len / (steps - 1) as f64 * (0.78 + 0.4 * draw(0.0));
+    let lift = own
+        .lift
+        .unwrap_or(if covered { 0.25 } else { 1.0 } * cut.lift * (0.75 + 0.5 * draw(3.0)));
+    let turn_at = draw(7.0) * TAU;
     let (mut pts, mut outs) = (Vec::new(), Vec::new());
     let (mut p, mut way) = (root, [0.0; 3]);
     for step_at in 0..steps {
@@ -215,9 +278,9 @@ fn lock_way(skull: &Skull, cut: &CutStyle, covered: bool, i: f64, root: V3) -> (
         v = add(
             v,
             [
-                (hash(i * 3.0 + k) - 0.5) * cut.messy,
-                (hash(i * 5.0 + k) - 0.5) * cut.messy * 0.6,
-                (hash(i * 7.0 + k) - 0.5) * cut.messy,
+                (draw(100.0 + k) - 0.5) * cut.messy,
+                (draw(200.0 + k) - 0.5) * cut.messy * 0.6,
+                (draw(300.0 + k) - 0.5) * cut.messy,
             ],
         );
         let fringe = cut.fringe.unwrap_or(0.2);
@@ -313,23 +376,19 @@ fn tie(scene: &mut Scene, b: &Build, at: V3, r: f64) {
     );
 }
 
-/// A tail of hair along a path from where it is tied.
+/// A tail of hair along a path from where it is tied: one body, and a few thinner ones that part from it toward the end.
 fn tail(scene: &mut Scene, b: &Build, path: &[V3], r: f64, count: usize) {
     let mid = smooth_path(path, 12);
-    let h = b.k.m.h;
-    for i in 0..count {
+    let (h, head) = (b.k.m.h, b.k.f.head);
+    for i in 0..1 + count.min(3) {
         let n = i as f64;
-        let a = n * 2.4;
-        let q = ((n + 0.5) / count as f64).sqrt();
+        let (a, q) = (n * 2.4, if i == 0 { 0.0 } else { 0.6 });
         let pts: Vec<V3> = mid
             .iter()
             .enumerate()
             .map(|(k, p)| {
                 let t = k as f64 / 11.0;
-                let s = r
-                    * q
-                    * (0.45 + 1.1 * ((t * 1.5).min(1.0) * PI / 2.0).sin())
-                    * (1.0 - 0.55 * t * t);
+                let s = r * q * t;
                 let at = [
                     p[0] + (a + t).cos() * s,
                     p[1] - (hash(n) * 0.09) * t,
@@ -338,21 +397,22 @@ fn tail(scene: &mut Scene, b: &Build, path: &[V3], r: f64, count: usize) {
                 free(b, at)
             })
             .collect();
-        let out = app(&b.k.f.head, unit([a.cos(), 0.1, a.sin() - 0.4]));
+        let out = app(&head, unit([a.cos() * q, 0.1, a.sin() * q - 0.6]));
         let fall = Fall {
-            gap: 0.005 + r * h * 0.7 * hash(n + 3.0),
+            gap: 0.005 + r * h * 0.4,
             part: 0.0,
         };
         let [way, outs] = b.lying.hang(&pts, &vec![out; pts.len()], fall);
-        scene.lock(
-            "hair tail",
-            b.mats.hair,
-            &way,
-            &outs,
-            taper(r * h * 0.5),
-            n + 40.0,
-            0.5,
-        );
+        let shape = Shape {
+            wide: r * h * if i == 0 { 1.05 } else { 0.55 },
+            head: h,
+            thick: if i == 0 { 0.85 } else { 0.6 },
+            blunt: 0.15,
+            merged: 0.2,
+            id: n + 40.0,
+            kind: 0.0,
+        };
+        clump(scene, "hair tail", b.mats.mane, &way, &outs, shape);
     }
 }
 
@@ -553,7 +613,10 @@ fn extra(scene: &mut Scene, b: &Build, which: Extra, knot_mat: usize) {
 pub fn hair(scene: &mut Scene, b: &mut Build, hat: &Covered) {
     let b: &Build = b;
     let person = b.who.person;
-    let cut = style_of(person.cut);
+    let cut = CutStyle {
+        bald: person.balding,
+        ..style_of(person.cut)
+    };
     let ball = scene.material(
         b.colors.hair.map(f64::from),
         Stuff::Hair,
@@ -575,20 +638,79 @@ pub fn hair(scene: &mut Scene, b: &mut Build, hat: &Covered) {
 /// and less than nothing, so inside the skull, where none grows or a hat sits.
 fn depth(cut: &CutStyle, cover: Option<Hairline>, lon: f64, lat: f64) -> f64 {
     let d = lon.abs();
-    let mut in_from_edge = lat - (cut.low)(d);
-    if let Some(high) = cut.high {
-        in_from_edge = in_from_edge.min(high(d) - lat);
-    }
+    let mut edge = inside(cut.low, cut.high, cut.bald, d, lat);
     if let Some(cover) = cover {
-        in_from_edge = in_from_edge.min(cover(d) - lat);
+        edge = edge.min(cover(d) - lat);
     }
-    if in_from_edge <= 0.0 {
+    if edge <= 0.0 {
         return -0.03;
     }
-    (0.012 + 0.6 * cut.lift) * step(0.0, 12.0, in_from_edge)
+    // fuller on the top than at the nape, and flat under a hat
+    let full = mix(0.8, 1.15, step(-10.0, 50.0, lat)) * if cover.is_some() { 0.5 } else { 1.0 };
+    (0.03 + 0.85 * cut.lift) * full * step(0.0, 7.0, edge)
 }
 
-/// The mass of the hair under its locks, so that no skin shows between them.
+/// Where the hair of a cut is parted, to the person's left of the middle, if it is.
+fn parting(cut: &CutStyle) -> Option<f64> {
+    match cut.run {
+        Run::Centre => Some(0.0),
+        Run::Side => Some(0.11),
+        _ => None,
+    }
+}
+
+/// Where hair that is combed back is gathered.
+fn gathered(extra: Extra) -> V3 {
+    match extra {
+        Extra::Ponytail => [0.0, 0.05, -0.5],
+        Extra::Bun => [0.0, 0.44, -0.4],
+        Extra::LowBun => [0.0, -0.13, -0.47],
+        Extra::HalfUp => [0.0, 0.2, -0.51],
+        Extra::HighTail => [0.0, 0.42, -0.43],
+        Extra::Braid => [0.0, -0.05, -0.46],
+        _ => [0.0, 0.0, -0.47],
+    }
+}
+
+/// Where a place of the cap lies in the flow of the hair: the bundle it belongs to, counted across the flow, and the
+/// share of its way from the root. Along the back of the head, where the sheet is sewn, the count does not break.
+fn cap_on(cut: &CutStyle, p: V3, lon: f64, lat: f64) -> [f64; 2] {
+    let down = clamp((90.0 - lat) / 130.0, 0.0, 1.0);
+    let per = 1.0 / BUNDLE;
+    match cut.run {
+        Run::Back => {
+            // from the brow to where it is gathered: round the line between the two
+            let (from, to) = ([0.0, 0.14, 0.42], gathered(cut.extra));
+            let axis = unit(sub(to, from));
+            let q = sub(p, from);
+            let far = dot(q, axis);
+            let off = sub(q, mul(axis, far));
+            let up = unit(sub([0.0, 1.0, 0.0], mul(axis, axis[1])));
+            let side = cross(up, axis);
+            let roll = dot(off, side).atan2(dot(off, up));
+            let share = clamp(far / len(sub(to, from)), 0.0, 1.0);
+            [roll * 0.32 * per, CAP + share]
+        }
+        Run::Centre | Run::Side => {
+            // away from the parting on both sides, and round its ends as round a crown
+            let (back, front, r) = (-0.12, 0.33, 0.3);
+            let (dx, z) = (p[0] - parting(cut).unwrap_or(0.0), p[2]);
+            let a = dx.abs();
+            let quarter = std::f64::consts::FRAC_PI_2;
+            let s = if z < back {
+                r * (quarter - (back - z).atan2(a))
+            } else if z > front {
+                r * quarter + (front - back) + r * (z - front).atan2(a)
+            } else {
+                r * quarter + (z - back)
+            };
+            [if dx >= 0.0 { s } else { -s } * per, CAP + down]
+        }
+        Run::Down | Run::Forward => [lon * RAD * 0.36 * per, CAP + down],
+    }
+}
+
+/// The mass of the hair on the skull: what is seen of it between the clumps, with its strands painted along the flow.
 fn mass(scene: &mut Scene, b: &Build, cut: &CutStyle, hat: &Covered) {
     let skull = &b.skull;
     let sheet = Sheet {
@@ -597,26 +719,303 @@ fn mass(scene: &mut Scene, b: &Build, cut: &CutStyle, hat: &Covered) {
         ..Sheet::new(0.0, 0.0)
     };
     let bound = b.who.person.bandage && !hats::colored(b.who.person.hat);
+    let part = parting(cut);
+    let lat_of = |r: usize| clamp(skull.ys[r] * 2.0, -1.0, 1.0).asin() / RAD;
     // a part of its own: the checks take "hair" for what hangs and lies on the body
-    scene.surf("scalp", b.mats.hair, &sheet, |_, _, r, c| {
-        let lat = clamp(skull.ys[r] * 2.0, -1.0, 1.0).asin() / RAD;
-        let k = 1.0 + depth(cut, hat.cover, skull.lons[c], lat);
+    let start = scene.surf("scalp", b.mats.mane, &sheet, |_, _, r, c| {
         let p = skull.point(r, c);
+        // a parting is a groove a lock wide
+        let groove = part.map_or(0.0, |x| {
+            bump(p[0] - x, 0.02) * step(-0.2, 0.0, p[2]) * step(0.2, 0.34, p[1])
+        });
+        let k = 1.0 + depth(cut, hat.cover, skull.lons[c], lat_of(r)) * (1.0 - 0.6 * groove);
         let p = [p[0] * k, 0.1 + (p[1] - 0.1) * k, (p[2] + 0.032) * k - 0.032];
         free(b, if bound { tied(b, p) } else { p })
     });
+    let nc = skull.lons.len();
+    for r in 0..skull.ys.len() {
+        for c in 0..nc {
+            let on = cap_on(cut, skull.point(r, c), skull.lons[c], lat_of(r));
+            scene.vertices[start + r * nc + c].on = on.map(|x| x as f32);
+        }
+    }
 }
 
-/// Grows the locks of a cut and lays them on the body.
+/// Two lobes over the brow from a parting in the middle, each with a smaller one behind it over the temple.
+fn curtains(scene: &mut Scene, b: &Build) {
+    let (h, head) = (b.k.m.h, b.k.f.head);
+    let lobes: [(&[V3], f64); 2] = [
+        (
+            &[
+                [0.025, 0.37, 0.3],
+                [0.11, 0.35, 0.43],
+                [0.25, 0.17, 0.42],
+                [0.34, 0.0, 0.31],
+                [0.345, -0.13, 0.25],
+            ],
+            0.085,
+        ),
+        (
+            &[
+                [0.1, 0.39, 0.24],
+                [0.24, 0.32, 0.33],
+                [0.345, 0.14, 0.26],
+                [0.375, -0.05, 0.15],
+            ],
+            0.07,
+        ),
+    ];
+    for s in [-1.0, 1.0] {
+        for (k, (path, wide)) in lobes.iter().enumerate() {
+            let path: Vec<V3> = path.iter().map(|p| [p[0] * s, p[1], p[2]]).collect();
+            let mid = smooth_path(&path, 9);
+            let pts: Vec<V3> = mid
+                .iter()
+                .map(|p| free(b, outside(&b.skull, *p, 1.04)))
+                .collect();
+            let outs: Vec<V3> = mid
+                .iter()
+                .map(|p| app(&head, unit([p[0], (p[1] - 0.1) * 0.6, p[2] + 0.03])))
+                .collect();
+            let shape = Shape {
+                wide: wide * h,
+                head: h,
+                thick: 0.5,
+                blunt: 0.1,
+                merged: 0.6,
+                id: 800.0 + k as f64 * 2.0 + (s + 1.0),
+                kind: PLAIN,
+            };
+            clump(scene, "hair", b.mats.mane, &pts, &outs, shape);
+        }
+    }
+}
+
+/// How many ways go round the head for the sheets of the hair.
+const ROUND: usize = 48;
+
+/// One way of a sheet: where it is round the head in degrees, its points at even shares of its length, the way
+/// outward at each, and where it would end at its full length.
+type Way = (f64, Vec<V3>, Vec<V3>, V3);
+
+/// The points of a way at even shares of its length, as far as `share` of it.
+fn even(pts: &[V3], outs: &[V3], rows: usize, share: f64) -> (Vec<V3>, Vec<V3>) {
+    let mut at = vec![0.0];
+    for k in 1..pts.len() {
+        at.push(at[k - 1] + len(sub(pts[k], pts[k - 1])));
+    }
+    let long = at[at.len() - 1] * share;
+    let mut k = 0;
+    (0..rows)
+        .map(|r| {
+            let w = long * r as f64 / (rows - 1) as f64;
+            while k + 2 < at.len() && at[k + 1] < w {
+                k += 1;
+            }
+            let t = if at[k + 1] > at[k] {
+                clamp((w - at[k]) / (at[k + 1] - at[k]), 0.0, 1.0)
+            } else {
+                0.0
+            };
+            (
+                mixv(pts[k], pts[k + 1], t),
+                unit(mixv(outs[k], outs[k + 1], t)),
+            )
+        })
+        .unzip()
+}
+
+/// One sheet of hair through ways that lie side by side.
+fn sheet(scene: &mut Scene, b: &Build, run: &[&Way], rows: usize) {
+    let h = b.k.m.h;
+    let cols: Vec<f64> = (0..run.len())
+        .map(|i| run[0].0 + 360.0 / ROUND as f64 * i as f64)
+        .collect();
+    // one row more than the ways have: the end is turned under, so the sheet has a thickness there
+    let mut shares: Vec<f64> = (0..rows).map(|r| r as f64 / (rows - 1) as f64).collect();
+    shares.push(1.0);
+    let sheet = Sheet {
+        rows_at: Some(shares),
+        cols_at: Some(cols.clone()),
+        a: [cols[0], cols[0] + 359.0],
+        ..Sheet::new(0.0, 0.0)
+    };
+    let start = scene.surf("hair", b.mats.mane, &sheet, |v, _, r, c| {
+        let (pts, outs) = (&run[c].1, &run[c].2);
+        if r == rows {
+            let up = unit(sub(pts[rows - 2], pts[rows - 1]));
+            return add(
+                pts[rows - 1],
+                add(mul(outs[rows - 1], -0.055 * h), mul(up, 0.02 * h)),
+            );
+        }
+        // toward its end the mass parts into locks: one way lies a little further out than the next
+        let out = (noise(cols[c] * 0.31, 3.0) - 0.5) * 0.07 * h * v;
+        add(pts[r], mul(outs[r], out))
+    });
+    for (i, vertex) in scene.vertices[start..].iter_mut().enumerate() {
+        let (r, c) = ((i / cols.len()).min(rows - 1), i % cols.len());
+        // a sheet that does not go all round has no inside to tell its outside by
+        if dot(vertex.slope.map(f64::from), run[c].2[r]) < 0.0 {
+            vertex.slope = vertex.slope.map(|x| -x);
+        }
+        let on = [
+            cols[c] * RAD * 0.36 / BUNDLE,
+            PLAIN + r as f64 / (rows - 1) as f64,
+        ];
+        vertex.on = on.map(|x| x as f32);
+    }
+}
+
+/// The hair of a cut as sheets: ways side by side round the head, each just under the mass on the skull where it lies
+/// on the head, and a sheet through every run of neighbours whose ends stay together.
+fn sheets(scene: &mut Scene, b: &Build, cut: &CutStyle, hat: &Covered) {
+    let covered = hat.cover.is_some();
+    let lift = ((0.03 + 0.85 * cut.lift) * if covered { 0.4 } else { 0.8 } - 0.016).max(0.0);
+    let rows = if cut.len > 0.8 { 14 } else { 7 };
+    // a cut with a line ends even, another in points
+    let jag = if cut.fringe.is_some() || cut.stop.is_some() {
+        0.05
+    } else {
+        0.14 + 0.4 * cut.messy.min(0.6)
+    };
+    // what is cut to a line lies down on the head on its way there
+    let lined = CutStyle {
+        fall: cut.fall.max(0.3),
+        ..*cut
+    };
+    let cut = if cut.fringe.is_some() || cut.stop.is_some() {
+        &lined
+    } else {
+        cut
+    };
+    // long hair lies in layers: what is rooted low on the head hangs lowest
+    let tops: &[f64] = if cut.len > 1.2 {
+        &[62.0, 14.0, -18.0]
+    } else if cut.len > 0.55 {
+        &[62.0, 8.0]
+    } else {
+        &[62.0]
+    };
+    for (layer, top) in tops.iter().enumerate() {
+        ring(scene, b, cut, hat, [*top, layer as f64, lift, jag], rows);
+    }
+}
+
+/// One layer of the sheets of a cut: ways rooted round the head no higher than `top` degrees.
+fn ring(
+    scene: &mut Scene,
+    b: &Build,
+    cut: &CutStyle,
+    hat: &Covered,
+    [top, layer, lift, jag]: [f64; 4],
+    rows: usize,
+) {
+    let person = b.who.person;
+    let bound = person.bandage && !hats::colored(person.hat);
+    let (skull, head, h) = (&b.skull, b.k.f.head, b.k.m.h);
+    let covered = hat.cover.is_some();
+    let mut ways: Vec<Option<Way>> = Vec::new();
+    for j in 0..ROUND {
+        let turn = 360.0 * (j as f64 + 0.5) / ROUND as f64;
+        let lon = if turn > 180.0 { turn - 360.0 } else { turn };
+        let d = lon.abs();
+        // rooted as high as hair grows there, below the top of the head
+        let lat = (0..14).map(|k| top - 6.0 * f64::from(k)).find(|lat| {
+            inside(cut.low, cut.high, cut.bald, d, *lat) > 3.0
+                && hat.cover.map_or(true, |f| *lat < f(d) - 3.0)
+        });
+        // under a hat nothing is rooted over the brow, and a lower layer is rooted behind the ear
+        let Some(lat) = lat.filter(|_| !(covered && d < 52.0) && (layer == 0.0 || d > 100.0))
+        else {
+            ways.push(None);
+            continue;
+        };
+        // what differs from way to way changes slowly round the head: neighbours go together
+        let (x, z) = ((lon * RAD).cos() * 2.2, (lon * RAD).sin() * 2.2);
+        let own = Own {
+            draw: &|n| noise(x + n * 7.3 + layer * 31.0, z + n * 0.37),
+            lift: Some(lift),
+        };
+        let root = mul(skull.on(lon, lat), 1.005);
+        let (pts, outs) = lock_way(skull, cut, covered, &own, root);
+        if pts.len() < 3 {
+            ways.push(None);
+            continue;
+        }
+        // long hair hangs behind the cheeks, not beside them
+        let back = cut.fall >= 1.0 && cut.fringe.is_none();
+        let pts: Vec<V3> = pts
+            .iter()
+            .map(|p| {
+                // from the brow down no further forward than the ear, also when the head is turned
+                let most = 0.06 + 2.0 * (p[1] - 0.1).max(0.0);
+                let beside = back && p[2] > most && p[0].abs() > 0.25;
+                let p = if beside { [p[0], p[1], most] } else { *p };
+                free(b, if bound { tied(b, p) } else { p })
+            })
+            .collect();
+        let outs: Vec<V3> = outs.iter().map(|u| app(&head, *u)).collect();
+        let fall = Fall {
+            gap: 0.014,
+            part: 88.0,
+        };
+        let [way, outs] = b.lying.hang(&pts, &outs, fall);
+        let short = if j % 2 == 0 {
+            0.0
+        } else {
+            0.5 + noise(x * 3.0, z * 3.0)
+        };
+        let end = even(&way, &outs, 2, 1.0).0[1];
+        let (pts, outs) = even(&way, &outs, rows, 1.0 - jag * short);
+        ways.push(Some((turn, pts, outs, end)));
+    }
+    let n = ways.len();
+    let joined: Vec<bool> = (0..n)
+        .map(|j| match (&ways[j], &ways[(j + 1) % n]) {
+            (Some(a), Some(c)) => {
+                let (end, root) = (len(sub(a.3, c.3)), len(sub(a.1[0], c.1[0])));
+                end < (root * 3.5).max(0.17 * h)
+            }
+            _ => false,
+        })
+        .collect();
+    let whole = joined.iter().all(|x| *x);
+    let from = joined.iter().position(|x| !x).map_or(0, |j| j + 1);
+    let mut run: Vec<&Way> = Vec::new();
+    let count = n + usize::from(whole);
+    for s in 0..count {
+        let j = (from + s) % n;
+        if let Some(way) = &ways[j] {
+            run.push(way);
+        }
+        if s + 1 == count || !joined[j] {
+            if run.len() > 2 {
+                sheet(scene, b, &run, rows);
+            }
+            run.clear();
+        }
+    }
+}
+
+/// Lays the hair of a cut: its mass on the skull, its sheets from there, a few clumps over them where it is unruly,
+/// and what it has over the brow.
 fn lay(scene: &mut Scene, b: &Build, cut: &CutStyle, hat: &Covered) {
     let person = b.who.person;
-    let thin = scene.fine < 1.0;
-    let strands = b.who.style.strands * if thin { 0.72 } else { 1.0 };
     let bound = person.bandage && !hats::colored(person.hat);
     let head = b.k.f.head;
     let h = b.k.m.h;
     mass(scene, b, cut, hat);
-    for lock in grow(&b.skull, cut, hat.cover, strands) {
+    sheets(scene, b, cut, hat);
+    // a calm cut has no clump of its own: one alone would be a stray lock
+    let wanted = clamp((cut.messy - 0.1) * 40.0, 0.0, 16.0);
+    let wanted = if wanted < 2.0 { 0.0 } else { wanted };
+    let wide = cut.width * (cut.count / wanted.max(8.0) / 6.5).sqrt();
+    let calm = CutStyle {
+        messy: cut.messy * 0.5,
+        ..*cut
+    };
+    for lock in grow(&b.skull, &calm, hat.cover, wanted, wide) {
         let pts: Vec<V3> = lock
             .pts
             .iter()
@@ -629,15 +1028,18 @@ fn lay(scene: &mut Scene, b: &Build, cut: &CutStyle, hat: &Covered) {
             part: 86.0 + 24.0 * (table(id * 5) - 0.5),
         };
         let [way, outs] = b.lying.hang(&pts, &outs, fall);
-        let wide = lock.width * h * if thin { 1.2 } else { 1.0 };
-        scene.lock(
-            "hair",
-            b.mats.hair,
-            &way,
-            &outs,
-            taper(wide),
-            lock.id as f64,
-            0.28,
-        );
+        let shape = Shape {
+            wide: lock.width * h,
+            head: h,
+            thick: 0.16 + 0.6 * cut.lift,
+            blunt: 0.0,
+            merged: 0.7,
+            id: lock.id as f64,
+            kind: PLAIN,
+        };
+        clump(scene, "hair", b.mats.mane, &way, &outs, shape);
+    }
+    if cut.bangs == Bangs::Curtains && hat.cover.is_none() && cut.bald < 3.0 {
+        curtains(scene, b);
     }
 }

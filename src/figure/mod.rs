@@ -18,6 +18,7 @@ mod checks;
 mod cloak;
 mod cloth;
 mod clothes;
+mod clump;
 mod coat;
 mod cuts;
 mod drape;

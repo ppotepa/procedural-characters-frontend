@@ -255,7 +255,7 @@ impl Face {
         let d = at.u.abs();
         let lat = clamp(at.y * 2.0, -1.0, 1.0).asin() / RAD
             + (noise(at.u * 0.5, at.y * 40.0) - 0.5) * 5.0;
-        let under = lat > (self.scalp.low)(d) && !self.scalp.high.is_some_and(|f| lat > f(d));
+        let under = self.scalp.inside(d, lat) > 0.0;
         if under {
             h.mat = self.paints.scalp;
             h.light += (noise(at.u * 1.7, at.y * 170.0) - 0.5) * 0.3;

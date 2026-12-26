@@ -11,7 +11,7 @@ use super::picture::{Frame, Marks, Painter, Picture};
 use super::pose::{Pose, Skeleton, L, R};
 use super::scene::{Drawing, Scene, Stuff, Vertex};
 use super::trunk::{axis, Trunk, Wearer};
-use super::{bench, drape, dress, hair, hats, lying::Lying, over, skull};
+use super::{bench, clump, drape, dress, hair, hats, lying::Lying, over, skull};
 use std::ops::Range;
 
 /// A colour between two.
@@ -25,7 +25,10 @@ pub fn blend(a: Rgb, b: Rgb, t: f64) -> Rgb {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Mats {
     pub skin: usize,
+    /// Hair that is plaited or wound, with the strands of a lock drawn on it.
     pub hair: usize,
+    /// Hair and beard as masses, with their strands painted along the flow.
+    pub mane: usize,
     pub beard: usize,
     pub band: usize,
     pub fur: usize,
@@ -101,10 +104,15 @@ impl<'a> Build<'a> {
                 Stuff::Hair,
                 Some(Box::new(hair::lock_grain)),
             ),
+            mane: scene.material(
+                colors.hair.map(f64::from),
+                Stuff::Hair,
+                Some(Box::new(clump::streaks)),
+            ),
             beard: scene.material(
                 blend(colors.hair, [0x6a, 0x3a, 0x1c], 0.12).map(f64::from),
                 Stuff::Hair,
-                Some(Box::new(hair::lock_grain)),
+                Some(Box::new(clump::streaks)),
             ),
             band: scene.material(colors.ribbon.map(f64::from), Stuff::Cloth, None),
             fur: scene.material(
