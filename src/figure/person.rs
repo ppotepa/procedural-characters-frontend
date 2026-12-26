@@ -168,6 +168,13 @@ words!(
         BoundTail "boundTail",
         LongBoundTail "longBoundTail",
         ShavenBoundTail "shavenBoundTail",
+        TendrilBun "tendrilBun",
+        TendrilLowBun "tendrilLowBun",
+        TendrilBraid "tendrilBraid",
+        TendrilTail "tendrilTail",
+        TendrilCrown "tendrilCrown",
+        OneSideShaven "oneSideShaven",
+        OneSideBraid "oneSideBraid",
     }
 );
 words!(
@@ -252,6 +259,10 @@ words!(
         ChevronAndStubble "chevronAndStubble",
         FlaredSideburns "flaredSideburns",
         FlaredAndMoustache "flaredAndMoustache",
+        CurlyBeard "curlyBeard",
+        ShortCurly "shortCurly",
+        LongCurly "longCurly",
+        CurlyChops "curlyChops",
     }
 );
 words!(

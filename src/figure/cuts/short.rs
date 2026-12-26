@@ -408,6 +408,20 @@ pub(super) const fn row(cut: Cut) -> Option<Hairdo> {
             ropes: 1.0,
             ..Hairdo::PLAIN
         },
+        Cut::OneSideShaven => Hairdo {
+            shave: Shave::OneSide,
+            shave_to: 44.0,
+            fade: 10.0,
+            top: 0.62,
+            sides: 0.14,
+            back: 0.2,
+            run: Run::Side,
+            side: -1.0,
+            lift: 0.14,
+            front: Front::Swept,
+            brow: 0.06,
+            ..Hairdo::PLAIN
+        },
         _ => return None,
     })
 }

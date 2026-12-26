@@ -493,6 +493,45 @@ pub(super) const fn row(beard: Beard) -> Option<Whiskers> {
             flare: 1.0,
             ..Whiskers::NONE
         },
+        Beard::CurlyBeard => Whiskers {
+            lip: 1.1,
+            droop: 0.06,
+            chin: 0.18,
+            jaw: 0.15,
+            cheeks: 0.14,
+            burns: 0.1,
+            outline: Outline::Square,
+            curl: 0.8,
+            ..Whiskers::NONE
+        },
+        Beard::ShortCurly => Whiskers {
+            lip: 1.0,
+            wide: 0.19,
+            chin: 0.09,
+            jaw: 0.09,
+            cheeks: 0.09,
+            burns: 0.07,
+            curl: 1.0,
+            ..Whiskers::NONE
+        },
+        Beard::LongCurly => Whiskers {
+            lip: 1.0,
+            wide: 0.22,
+            droop: 0.12,
+            chin: 0.95,
+            jaw: 0.18,
+            cheeks: 0.18,
+            burns: 0.12,
+            curl: 0.7,
+            ..Whiskers::NONE
+        },
+        Beard::CurlyChops => Whiskers {
+            cheeks: 0.12,
+            burns: 0.14,
+            high: -24.0,
+            curl: 0.9,
+            ..Whiskers::NONE
+        },
         _ => return None,
     })
 }
