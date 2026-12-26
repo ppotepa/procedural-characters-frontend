@@ -1,15 +1,15 @@
 //! The mass of the hair on the skull: how far it stands off, where it is parted, and how its strands are painted
 //! along the way it is combed.
-use super::build::Build;
+use super::build::{blend, Build};
 use super::clump::{BRISTLE, BUNDLE, CAP, COIL, CURL, SPAN};
 use super::hair::{free, tied, Hairline};
 use super::hairdo::{Hairdo, Run, Shave};
 use super::hats::{self, Covered};
 use super::math::{
-    add, app, bump, clamp, cross, dot, hash, len, mix, mixv, mul, step, sub, unit, RAD, V3,
+    add, app, bump, clamp, cross, dot, hash, len, mix, mixv, mul, noise, step, sub, unit, RAD, V3,
 };
-use super::scalp::{inside, natural, rooted};
-use super::scene::{Scene, Sheet};
+use super::scalp::{inside, low, natural, rooted};
+use super::scene::{Scene, Sheet, Stuff};
 use super::ties::gathered;
 
 /// The middle the mass is moved out from.
@@ -134,7 +134,9 @@ pub(super) fn depth(cut: &Hairdo, cover: Option<Hairline>, lon: f64, lat: f64) -
         grown
     } else {
         let razor = step(0.0, 7.0, rooted(cut, d, lat) - edge);
-        mix(grown, step(0.0, 6.0 + 28.0 * off.min(0.4), edge), razor)
+        // a fade spreads that over as many degrees as it is wide
+        let band = (6.0 + 28.0 * off.min(0.4)).max(cut.fade);
+        mix(grown, step(0.0, band, edge), razor)
     };
     -0.002 + (out.max(0.01) + 0.002) * rise
 }
@@ -312,6 +314,9 @@ pub(super) fn mass(scene: &mut Scene, b: &Build, cut: &Hairdo, hat: &Covered) {
     };
     let bound = b.who.person.bandage && !hats::colored(b.who.person.hat);
     let part = parting(cut);
+    fading(scene, b, cut);
+    // where a fade begins, the edge of the mass lies just under the skin and comes out of it little by little
+    let at_line = 0.003 - 0.0045 * step(0.0, 6.0, cut.fade);
     let lat_of = |r: usize| clamp(skull.ys[r] * 2.0, -1.0, 1.0).asin() / RAD;
     // a strip has a body of its own; under a hat it lies like the rest
     if cut.shave == Shave::Strip && hat.cover.is_none() {
@@ -349,7 +354,7 @@ pub(super) fn mass(scene: &mut Scene, b: &Build, cut: &Hairdo, hat: &Covered) {
             bump(p[0] - x, 0.02) * step(-0.2, 0.0, p[2]) * step(0.2, 0.34, p[1])
         }) * (1.0 - clamp(cut.stand, 0.0, 1.0));
         let deep = if edge {
-            0.003
+            at_line
         } else {
             depth(cut, hat.cover, lon, lat)
         };
@@ -379,7 +384,7 @@ pub(super) fn mass(scene: &mut Scene, b: &Build, cut: &Hairdo, hat: &Covered) {
                 let d = skull.lons[c].abs();
                 let grown = inside(cut, d, lat);
                 let near = 0.85
-                    * (1.0 - step(5.0, 24.0, grown))
+                    * (1.0 - step(5.0, cut.fade.max(24.0), grown))
                     * step(0.0, 7.0, rooted(cut, d, lat) - grown);
                 if near > 0.0 {
                     let out = app(&b.k.f.head, unit(sub(skull.point(r, c), MIDDLE)));
@@ -393,6 +398,87 @@ pub(super) fn mass(scene: &mut Scene, b: &Build, cut: &Hairdo, hat: &Covered) {
                 }
             }
         }
+    }
+}
+
+/// How many colours the skin of a fade is painted in: so close that the grain of the stubble hides the steps.
+const SHADES: usize = 14;
+
+/// The skin of a fade: a film over the head along the line of a shave, `fade` degrees under it, on which the stubble
+/// darkens evenly from what is shaven to the roots of the hair. It goes on a little over the line, where the mass
+/// comes out of it.
+fn fading(scene: &mut Scene, b: &Build, cut: &Hairdo) {
+    const ROWS: usize = 9;
+    let fade = clamp(cut.fade, 0.0, Hairdo::FADE[1]);
+    if fade <= 0.0 || !matches!(cut.shave, Shave::Sides | Shave::Nape) {
+        return;
+    }
+    let (hair, skin) = (b.colors.hair, b.colors.skin);
+    let shades: Vec<usize> = (0..SHADES)
+        .map(|i| {
+            let share = mix(cut.stubble, cut.skin, i as f64 / (SHADES - 1) as f64);
+            let share = clamp(share, 0.0, 1.0);
+            // what is shaven is painted as the skin of the head is there, so that the fade begins with no step
+            let color = if i == 0 && share < 0.1 {
+                blend(hair, [0x1c, 0x10, 0x18], 0.12)
+            } else {
+                blend(hair, skin, share)
+            };
+            scene.material(color.map(f64::from), Stuff::Skin, None)
+        })
+        .collect();
+    for &shade in &shades {
+        scene.materials[shade].weight = 1.5;
+    }
+    let paint = scene.material(
+        skin.map(f64::from),
+        Stuff::Skin,
+        Some(Box::new(move |lon, t, hit| {
+            let t = clamp(t, 0.0, 1.0);
+            let grain = noise(lon * 1.7, t * fade * 1.5) - 0.5;
+            let dither = noise(lon * 0.9 + 31.0, t * fade * 0.8) - 0.5;
+            let at = step(0.0, 1.0, t) * (SHADES - 1) as f64 + 1.6 * dither;
+            hit.mat = shades[clamp(at.round(), 0.0, (SHADES - 1) as f64) as usize];
+            hit.light += grain * mix(0.3, 0.2, t);
+        })),
+    );
+    scene.materials[paint].weight = 1.5;
+    let lons = &b.skull.lons;
+    let mut places = Vec::with_capacity(ROWS * lons.len());
+    for r in 0..ROWS {
+        for &lon in lons {
+            let d = lon.abs();
+            let line = low(cut, d);
+            let [from, to] = [line - fade, line + 0.4 * fade + 2.0];
+            let lat = mix(from, to, r as f64 / (ROWS - 1) as f64).min(89.0);
+            // only where hair would grow, and where the razor and not the hairline draws the line
+            let shown = rooted(cut, d, lat) > 0.0 && line - natural(cut, d) > 0.5;
+            let k = if shown { 1.009 } else { 0.97 };
+            let on = b.skull.on(lon, lat);
+            let p: V3 = std::array::from_fn(|i| MIDDLE[i] + (on[i] - MIDDLE[i]) * k);
+            places.push((p, unit(sub(on, MIDDLE)), [lon, (lat - from) / fade]));
+        }
+    }
+    let nc = lons.len();
+    let sheet = Sheet {
+        rows_at: Some((0..ROWS).map(|r| r as f64).collect()),
+        cols_at: Some(lons.clone()),
+        ..Sheet::new(0.0, 0.0)
+    };
+    let start = scene.surf("scalp", paint, &sheet, |_, _, r, c| {
+        free(b, places[r * nc + c].0)
+    });
+    for (vertex, (_, out, on)) in scene.vertices[start..].iter_mut().zip(&places) {
+        let out = app(&b.k.f.head, *out);
+        let slope = vertex.slope.map(f64::from);
+        let out = if dot(slope, out) < 0.0 {
+            mul(out, -1.0)
+        } else {
+            out
+        };
+        // lit as the head under it is
+        vertex.slope = unit(mixv(slope, out, 0.5)).map(|x| x as f32);
+        vertex.on = on.map(|x| x as f32);
     }
 }
 

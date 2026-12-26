@@ -120,6 +120,14 @@ words!(
         ShavenBraid "shavenBraid",
         CrownAndLong "crownAndLong",
         HalfUpWaves "halfUpWaves",
+        /// Shaven sides that pass into the hair without a line: low, at the middle and high on the head, down to
+        /// the bare skin, at the nape alone, and under close curls.
+        LowFade "lowFade",
+        MidFade "midFade",
+        HighFade "highFade",
+        SkinFade "skinFade",
+        Taper "taper",
+        FadedCurls "fadedCurls",
     }
 );
 words!(
