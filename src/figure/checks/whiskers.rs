@@ -263,8 +263,9 @@ fn any_whiskers(d: &mut Draw) -> Whiskers {
     }
 }
 
-/// The most triangles a beard of any measures may add to a shaven face.
-const ANY_BEARD: usize = 3500;
+/// The most triangles a beard of any measures may add to a shaven face: more than that of a named row (3,500), as
+/// the fullest beard with two plaits has 3,531 of the drawn since a plait is laid at its full length and cut.
+const ANY_BEARD: usize = 3600;
 /// What a beard may reach beyond its length, from the middle of the head, in head heights: the chin it is rooted on
 /// (0.65), and the plait that begins where the hair ends, with its tuft (0.6). The most of the drawn is 1.21.
 const BEARD_MARGIN: f64 = 1.4;

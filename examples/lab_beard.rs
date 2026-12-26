@@ -135,6 +135,17 @@ fn rows(set: &str) -> Vec<Whiskers> {
                 },
             ]
         }
+        "wide" => [Moustache::Plain, Moustache::Handlebar]
+            .into_iter()
+            .flat_map(|moustache| {
+                [0.1, 0.2, 0.3, 0.4].map(|wide| Whiskers {
+                    moustache,
+                    lip: 1.0,
+                    wide,
+                    ..none
+                })
+            })
+            .collect(),
         _ => {
             let mut v: Vec<Whiskers> = [0.15, 0.3, 0.6, 1.0]
                 .into_iter()

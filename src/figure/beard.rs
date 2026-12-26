@@ -206,14 +206,27 @@ fn columns() -> Vec<f64> {
     let mut half = vec![0.0];
     let mut l = 0.0_f64;
     while l < 100.0 {
-        l += if l < 34.0 {
-            4.0
-        } else if l > 58.0 && l < 94.0 {
-            4.0
-        } else {
-            6.0
-        };
+        l += if l < 34.0 { 4.0 } else { 6.0 };
         half.push(l.min(100.0));
+    }
+    let mut all: Vec<f64> = half.iter().skip(1).rev().map(|x| -x).collect();
+    all.extend(half);
+    all
+}
+
+/// Where each column of the mass lies across the strands. On the chin they are counted by the turn round the face; on
+/// the cheek, where hair is short, the count all but stands and only goes a little to and fro from one column to the
+/// next, so that the strands are fine and faint and no broad ribs run along the jaw.
+fn across(lons: &[f64]) -> Vec<f64> {
+    let middle = lons.len() / 2;
+    let mut half = vec![0.0];
+    let mut at = 0.0;
+    for k in 1..=middle {
+        let d = lons[middle + k];
+        let calm = step(24.0, 48.0, d);
+        at += (d - lons[middle + k - 1]) * RAD * mix(STRANDS / BUNDLE, 2.5, calm);
+        let to_and_fro = if k % 2 == 0 { 0.3 } else { -0.3 };
+        half.push(at + calm * to_and_fro * (0.6 + 0.8 * noise(d * 0.37, 5.0)));
     }
     let mut all: Vec<f64> = half.iter().skip(1).rev().map(|x| -x).collect();
     all.extend(half);
@@ -240,7 +253,7 @@ fn upper(w: &Whiskers, d: f64) -> f64 {
 fn mass(scene: &mut Scene, b: &Build, w: &Whiskers) {
     let (head, skull) = (b.k.f.head, &b.skull);
     // rows down the face from the upper line to the edge of the jaw, then three that go under it to the throat
-    const ROWS: usize = 20;
+    const ROWS: usize = 19;
     const UNDER: usize = 3;
     let lons = columns();
     let nc = lons.len();
@@ -311,7 +324,10 @@ fn mass(scene: &mut Scene, b: &Build, w: &Whiskers) {
             (0.008 + 0.22 * at.long.min(MASS) + 0.04 * chin) * lumps,
             taper,
         );
-        let mut q = add(p, mul(out, thick));
+        // where a body hangs from the chin it is the chin's hair, and the mass under it lies flat: no rim round its top
+        let covered =
+            step(HANGS, HANGS + 0.08, w.chin) * step(30.0, 16.0, d) * step(-0.35, -0.39, y);
+        let mut q = add(p, mul(out, mix(thick, thick.min(0.006), covered)));
         if w.outline == Outline::Square {
             // full corners
             let corner = bump(d - 30.0, 13.0) * low;
@@ -319,6 +335,7 @@ fn mass(scene: &mut Scene, b: &Build, w: &Whiskers) {
         }
         free(b, outside(skull, q, mix(0.9, 1.02, taper)))
     });
+    let strands = across(&lons);
     // the light takes it mostly as one with the head
     for (i, out) in outward.iter().enumerate() {
         let v = &mut scene.vertices[start + i];
@@ -328,7 +345,7 @@ fn mass(scene: &mut Scene, b: &Build, w: &Whiskers) {
         }
         v.slope = unit(mixv(n, *out, 0.8)).map(|x| x as f32);
         let on = [
-            lons[i % nc] * RAD * STRANDS / BUNDLE,
+            strands[i % nc],
             PLAIN + clamp((-0.05 - heights[i]) / 0.5, 0.0, 1.0),
         ];
         v.on = on.map(|x| x as f32);
@@ -444,7 +461,7 @@ fn hanging(scene: &mut Scene, b: &Build, w: &Whiskers) -> f64 {
         let across = unit(cross(along, out));
         let face = around.cos();
         // full in the middle, closed at the sides and at the end
-        let full = (1.0 - t.powi(5)).max(0.0).sqrt() * step(-0.03, 0.09, t);
+        let full = (1.0 - t.powi(5)).max(0.0).sqrt() * step(0.0, 0.1, t);
         let lumps = 0.85 + 0.3 * noise(x * 3.3 + 7.0, t * 4.0);
         let off = deep * h * full * lumps * if face > 0.0 { face } else { face * 0.75 };
         let way_out = add(mul(out, face), mul(across, around.sin() * -0.7));
@@ -463,7 +480,12 @@ fn hanging(scene: &mut Scene, b: &Build, w: &Whiskers) -> f64 {
         let around = (c as f64 / COLS as f64 * 360.0 - 180.0) * RAD;
         let radial = app(&head, unit([x * 0.45, -0.3, 1.0]));
         let merged = 0.8 * around.cos().max(0.0) * step(0.95, 0.55, r as f64 / (ROWS - 1) as f64);
-        v.slope = unit(mixv(n, radial, merged)).map(|x| x as f32);
+        let mut n = unit(mixv(n, radial, merged));
+        // the sides and the back take the light as the hair on the jaw beside them does, not as the inside of a cup
+        let turned = step(0.6, -0.2, around.cos());
+        let beside = app(&head, unit([x * 0.25, 0.25, 0.9]));
+        n = unit(mixv(n, beside, 0.85 * turned));
+        v.slope = n.map(|x| x as f32);
         // the strands run on from those of the mass: counted by the way round the face, shaded by the height
         let t = r as f64 / (ROWS - 1) as f64;
         let round = (x * wide / 0.36).atan();
@@ -477,19 +499,22 @@ fn hanging(scene: &mut Scene, b: &Build, w: &Whiskers) -> f64 {
     lowest
 }
 
-/// A patch that has grown long: a small tuft from under the lower lip, down over the chin.
+/// A patch that has grown long: a flat, narrow tuft from under the lower lip, lying down the middle of the chin; what
+/// is longer than the chin hangs from it.
 fn tuft(scene: &mut Scene, b: &Build, w: &Whiskers) {
-    let (h, head) = (b.k.m.h, b.k.f.head);
+    let (h, head, skull) = (b.k.m.h, b.k.f.head, &b.skull);
     let long = (w.patch - TUFT).min(0.6);
     let grow = step(TUFT, TUFT + 0.08, w.patch);
-    let half = mix(0.012, 0.062, clamp(long / 0.25, 0.0, 1.0)) * mix(0.5, 1.0, grow);
-    // it stands before whatever grows on the chin
-    let before = 0.008 + 0.14 * w.chin.min(MASS) + if w.chin > HANGS { 0.012 } else { 0.0 };
-    let pts: Vec<V3> = (0..7)
+    let half = mix(0.018, 0.05, clamp(long / 0.25, 0.0, 1.0)) * mix(0.5, 1.0, grow);
+    // it lies over whatever grows on the chin
+    let over = 0.008 + 0.15 * w.chin.min(MASS) + if w.chin > HANGS { 0.012 } else { 0.0 };
+    // the front of the chin at a height, above where it turns under
+    let skin = |y: f64| skull.on(0.0, (2.0 * y.max(-0.465)).asin() / RAD)[2];
+    let pts: Vec<V3> = (0..8)
         .map(|k| {
-            let t = f64::from(k) / 6.0;
-            let y = -0.385 - (0.02 + 0.65 * long) * t;
-            let z = 0.372 + (before + half * 0.3) * step(0.0, 0.35, t) - 0.14 * t * t * long;
+            let t = f64::from(k) / 7.0;
+            let y = -0.385 - (0.03 + 0.55 * long) * t;
+            let z = skin(y) + over * step(0.0, 0.3, t) + 0.006;
             place(b, [0.0, y, z])
         })
         .collect();
@@ -497,9 +522,9 @@ fn tuft(scene: &mut Scene, b: &Build, w: &Whiskers) {
     let shape = Shape {
         wide: half * h,
         head: h,
-        thick: 0.8,
-        blunt: 0.4,
-        merged: 0.4,
+        thick: 0.35,
+        blunt: 0.5,
+        merged: 0.6,
         id: 420.0,
         kind: PLAIN,
     };
@@ -511,12 +536,6 @@ fn moustache(scene: &mut Scene, b: &Build, w: &Whiskers) {
     let (h, head, skull) = (b.k.m.h, b.k.f.head, &b.skull);
     let (lip, wide, droop) = (w.lip, w.wide, w.droop);
     let thick = lip.sqrt();
-    // past the corners of the mouth it gains less and less, so that its ends stay on the cheek
-    let wide = if wide > 0.2 {
-        0.2 + (wide - 0.2) * 0.3
-    } else {
-        wide
-    };
     // half its width at the widest, how flat it is and how blunt its end
     let (half, flat, blunt) = match w.moustache {
         Moustache::Plain => (0.028, 0.75, 0.0),
@@ -528,47 +547,33 @@ fn moustache(scene: &mut Scene, b: &Build, w: &Whiskers) {
     };
     const POINTS: usize = 8;
     for s in [-1.0, 1.0] {
-        // across from the middle and up from the middle of the head
+        // out from the middle along the skin, and up from the middle of the head; its far end is `wide` from the middle
+        let out = |t: f64| 0.006 + (wide - 0.006) * t;
         let course = |t: f64| -> [f64; 2] {
             match w.moustache {
-                Moustache::Plain => [
-                    0.006 + wide * 0.85 * t,
-                    -0.27 - 0.02 * t - (droop + 0.045) * t * t,
-                ],
+                Moustache::Plain => [out(t), -0.27 - 0.02 * t - (droop + 0.045) * t * t],
                 Moustache::Drooping => {
-                    let x = 0.006 + wide.min(0.21) * (1.0 - (1.0 - t) * (1.0 - t));
                     let fall = (droop + 0.02) * step(0.3, 1.0, t).powf(1.2);
-                    [x, -0.268 - 0.04 * t - fall]
+                    [out(t), -0.268 - 0.04 * t - fall]
                 }
-                Moustache::Walrus => [
-                    0.008 + wide * 0.8 * t,
-                    -0.278 - 0.016 * t - (droop + 0.025) * t * t,
-                ],
+                Moustache::Walrus => [out(t), -0.278 - 0.016 * t - (droop + 0.025) * t * t],
                 Moustache::Handlebar => {
                     let up = 0.02 - droop * 1.3;
-                    let x = 0.006 + wide.min(0.26) * t;
-                    [
-                        x,
-                        -0.274 - 0.034 * (t * 2.9).sin().max(0.0) + up * step(0.5, 1.0, t),
-                    ]
+                    let x = out(t);
+                    // it dips only past the middle of the mouth
+                    let dip = 0.034 * (t * 2.9).sin().max(0.0) * step(0.02, 0.09, x);
+                    [x, -0.272 - dip + up * step(0.5, 1.0, t)]
                 }
-                Moustache::Pencil => [
-                    0.006 + wide.min(0.2) * 0.85 * t,
-                    -0.284 - (droop + 0.02) * t * t,
-                ],
+                Moustache::Pencil => [out(t), -0.284 - (droop + 0.02) * t * t],
                 Moustache::Horseshoe => {
                     // along the lip to the corner of the mouth, then straight down
-                    let corner = clamp(wide, 0.14, 0.2);
                     let bottom = -0.37 - 0.33 * clamp(droop, 0.0, 0.4);
                     if t < 0.4 {
                         let u = t / 0.4;
-                        [0.006 + corner * u, -0.272 - 0.04 * u * u]
+                        [out(u), -0.272 - 0.04 * u * u]
                     } else {
                         let u = (t - 0.4) / 0.6;
-                        [
-                            0.006 + corner * (1.0 - 0.12 * u),
-                            mix(-0.312, bottom.max(-0.49), u),
-                        ]
+                        [wide * (1.0 - 0.1 * u), mix(-0.312, bottom.max(-0.49), u)]
                     }
                 }
             }
@@ -577,18 +582,18 @@ fn moustache(scene: &mut Scene, b: &Build, w: &Whiskers) {
         for k in 0..POINTS {
             let t = k as f64 / (POINTS - 1) as f64;
             let [x, y] = course(t);
-            let y = y - 0.2 * (w.wide - 0.2).max(0.0) * t * t * t;
-            // the place on the skin at that distance across
-            let mut lon = 0.0;
-            let lat = (2.0 * y.max(-0.495)).asin() / RAD;
-            let (mut lo, mut hi) = (0.0, 100.0);
-            for _ in 0..12 {
-                lon = (lo + hi) / 2.0;
-                if skull.on(lon, lat)[0] < x {
-                    lo = lon;
-                } else {
-                    hi = lon;
+            // the place on the skin that far from the middle, measured along the skin round the cheek
+            // below the lips the chin draws in, and what hangs there keeps the width it had at the mouth
+            let lat = (2.0 * y.max(-0.33)).asin() / RAD;
+            let (mut lon, mut gone, mut last) = (0.0, 0.0, skull.on(0.0, lat));
+            while lon < 110.0 {
+                let next = skull.on(lon + 1.0, lat);
+                let step = (next[0] - last[0]).hypot(next[2] - last[2]);
+                if gone + step >= x {
+                    lon += (x - gone) / step.max(1e-9);
+                    break;
                 }
+                (lon, gone, last) = (lon + 1.0, gone + step, next);
             }
             let r = skull.on(lon * s, lat);
             let u = unit([r[0], 0.0, r[2]]);
