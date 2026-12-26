@@ -197,7 +197,7 @@ fn every_kind_is_drawn() {
     };
     for i in 0..Cut::ALL.len() {
         let mut person = Person::someone(i as u32 + 1);
-        person.cut = Cut::ALL[i];
+        person.hair = Cut::ALL[i].hairdo();
         person.hat = Hat::ALL[i % Hat::ALL.len()];
         person.outfit = Outfit::ALL[i % Outfit::ALL.len()];
         person.over = Over::ALL[i % Over::ALL.len()];

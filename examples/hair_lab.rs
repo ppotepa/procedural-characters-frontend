@@ -21,7 +21,8 @@ fn main() -> Result<(), Box<dyn Error>> {
     let style = profile.style(1.0);
     let who = |cut: Cut, beard: Beard, hair: u32, bald: f64, age: f64| {
         let mut p = Person::someone(3);
-        (p.cut, p.beard, p.hat, p.age, p.balding) = (cut, beard, Hat::None, age, bald);
+        (p.hair, p.whiskers, p.hat, p.age, p.balding) =
+            (cut.hairdo(), beard.whiskers(), Hat::None, age, bald);
         p.colors.hair = [(hair >> 16) as u8, (hair >> 8) as u8, hair as u8];
         p.grey = Some(0.0);
         p

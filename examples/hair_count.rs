@@ -1,6 +1,6 @@
 //! How many triangles the hair and the beard of every cut and beard take: `hair_count`.
 use procedural_characters::figure::actor::{Action, Actor};
-use procedural_characters::figure::person::{Beard, Cut, Feelings, Hat, Person};
+use procedural_characters::figure::person::{Beard, Cut, Feelings, Hat, Person, Whiskers};
 use procedural_characters::figure::scene::Scene;
 use procedural_characters::figure::style::ready;
 use procedural_characters::figure::{build_figure, Seen};
@@ -37,7 +37,7 @@ fn main() {
     let mut sum = [0, 0];
     for cut in Cut::ALL {
         let mut p = Person::someone(3);
-        (p.cut, p.beard, p.hat) = (*cut, Beard::None, Hat::None);
+        (p.hair, p.whiskers, p.hat) = (cut.hairdo(), Whiskers::NONE, Hat::None);
         let n = [1.0, 0.8].map(|fine| count(&p, fine, &["hair", "scalp"]));
         let cap = [1.0, 0.8].map(|fine| count(&p, fine, &["scalp"]));
         println!(
@@ -58,7 +58,7 @@ fn main() {
     );
     for beard in Beard::ALL {
         let mut p = Person::someone(3);
-        (p.cut, p.beard, p.hat) = (Cut::Buzz, *beard, Hat::None);
+        (p.hair, p.whiskers, p.hat) = (Cut::Buzz.hairdo(), beard.whiskers(), Hat::None);
         let n = [1.0, 0.8].map(|fine| count(&p, fine, &["beard"]));
         println!("{:<12} {:>6} {:>6}", beard.word(), n[0], n[1]);
     }

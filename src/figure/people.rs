@@ -102,12 +102,12 @@ impl Person {
             ..Colors::PLAIN
         };
         p.colors.band = u.colour(&CLOTH);
-        p.cut = u.any(Cut::ALL);
+        p.hair = u.any(Cut::ALL).hairdo();
         p.outfit = u.any(&OUTFITS);
         p.eyes = u.any(Eyes::ALL);
         p.nose = u.any(Nose::ALL);
         p.mouth = u.any(Mouth::ALL);
-        p.beard = u.sometimes(0.5, Beard::ALL, Beard::None);
+        p.whiskers = u.sometimes(0.5, Beard::ALL, Beard::None).whiskers();
         p.hat = u.sometimes(0.4, &HATS, Hat::None);
         p.over = u.sometimes(0.45, Over::ALL, Over::None);
         p.weave = u.sometimes(0.45, Weave::ALL, Weave::Plain);

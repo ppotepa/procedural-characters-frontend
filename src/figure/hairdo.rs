@@ -1,0 +1,314 @@
+//! How hair and beard are cut and worn, as plain measures: a hairdo is a row of numbers and small choices, and any of
+//! them can be set by itself. Lengths are in head heights, lines on the head in degrees up from its middle.
+use super::math::{mix, step};
+use super::style::words;
+
+words!(
+    /// Which way hair is combed over the head.
+    Run {
+        /// From the crown down all round.
+        Down "down",
+        Back "back",
+        /// Away from a parting at the side.
+        Side "side",
+        /// Away from a parting in the middle.
+        Centre "centre",
+        Forward "forward",
+    }
+);
+words!(
+    /// What the hair does over the brow.
+    Front {
+        /// Combed away with the rest.
+        Away "away",
+        /// Cut to a line over the brow.
+        Fringe "fringe",
+        /// Two lobes from a parting in the middle, down to the cheekbones.
+        Curtains "curtains",
+        /// One sweep across the brow to a side.
+        Swept "swept",
+        /// A few thin strands that leave the brow to be seen.
+        Wisps "wisps",
+        /// Stood up from the brow and rolled back.
+        Quiff "quiff",
+        /// One lock that falls on the brow.
+        Lock "lock",
+    }
+);
+words!(
+    /// How hair is tied or plaited.
+    Tie {
+        None "none",
+        /// One tail at the back of the head.
+        Tail "tail",
+        /// Two tails, one at each side.
+        Tails "tails",
+        /// One tail at a side.
+        SideTail "sideTail",
+        /// A knot at the back of the head or on top of it.
+        Bun "bun",
+        /// Two knots, one at each side.
+        Buns "buns",
+        /// The hair of the top in a tail, the rest loose.
+        HalfTail "halfTail",
+        /// The hair of the top in a knot, the rest loose.
+        HalfBun "halfBun",
+        /// One plait down the back.
+        Plait "plait",
+        /// Two plaits, one over each shoulder.
+        Plaits "plaits",
+        /// One plait over a shoulder.
+        SidePlait "sidePlait",
+        /// A plait round the head.
+        Crown "crown",
+    }
+);
+words!(
+    /// What of the head is shaven short beside the rest.
+    Shave {
+        None "none",
+        /// The sides and the back, up to a line.
+        Sides "sides",
+        /// The back of the neck, up to a line.
+        Nape "nape",
+        /// The crown, in a ring of hair.
+        Crown "crown",
+        /// All but a strip from the brow over the top to the nape.
+        Strip "strip",
+        /// All but a tuft over the brow and a wreath round the head.
+        Tuft "tuft",
+    }
+);
+words!(
+    /// How the ends of hair are cut.
+    Ends {
+        /// In points, as they grow.
+        Points "points",
+        /// To one line.
+        Line "line",
+        /// To one line and turned under.
+        Under "under",
+        /// To one line and flicked outward.
+        Out "out",
+    }
+);
+
+/// How a head of hair is cut and worn.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Hairdo {
+    /// The hairline, in degrees up the head: over the brow, at the side and at the nape.
+    pub line: [f64; 3],
+    /// How many degrees the hairline is drawn back at the temples, as a short cut shows it.
+    pub temples: f64,
+    /// How many degrees it comes down in a point over the middle of the brow.
+    pub peak: f64,
+    /// How far the hair is gone at the least, as a head goes bald: 0 to 7 (see `Person::balding`).
+    pub gone: f64,
+    /// How much of the skin shows through the roots, 0 to 1: 0.08 a full head, 0.3 cropped close, 0.7 shaven.
+    pub skin: f64,
+    pub shave: Shave,
+    /// The line what is shaven goes to, in degrees up the head; for a strip, half its width in degrees.
+    pub shave_to: f64,
+    /// How much of the skin shows through what is shaven, 0 to 1.
+    pub stubble: f64,
+    /// How long the hair is on the top of the head, at the sides and at the back; 0: no more than roots.
+    pub top: f64,
+    pub sides: f64,
+    pub back: f64,
+    pub run: Run,
+    /// 1: parted, swept and tied on the person's left; -1: on the right.
+    pub side: f64,
+    /// How far the hair stands off the head, in shares of the head's width.
+    pub lift: f64,
+    /// How far it stands on end instead of lying, 0 to 1: at 1 the mass on the head is as deep as the hair is long.
+    pub stand: f64,
+    /// How soon it hangs instead of following the head: 0 follows, 1 hangs.
+    pub fall: f64,
+    /// How far its ways stray from one another.
+    pub messy: f64,
+    /// How far a wave goes to the side, and how many waves a way has along its length.
+    pub wave: f64,
+    pub turns: f64,
+    /// How much it curls on the head itself: 0 lies smooth, 1 is a mass of curls.
+    pub curl: f64,
+    /// How wide a lock is.
+    pub lock: f64,
+    pub ends: Ends,
+    /// The height all of it is cut to, from the middle of the head; none: as long as it grows.
+    pub hem: Option<f64>,
+    pub front: Front,
+    /// How low the front comes over the brow, as a height from the middle of the head: lower is longer.
+    pub brow: f64,
+    pub tie: Tie,
+    /// Where it is tied, in degrees up the back of the head: -15 at the nape, 6 at the middle, 45 high, 80 on top.
+    pub tie_at: f64,
+    /// How long a tail or a plait hangs from where it is tied.
+    pub tail: f64,
+    /// How thick a tail, a plait or a knot is beside the usual.
+    pub thick: f64,
+}
+
+impl Hairdo {
+    /// Least and most of each measure, for whoever sets one by itself.
+    pub const LINE: [f64; 2] = [-40.0, 60.0];
+    pub const TEMPLES: [f64; 2] = [0.0, 14.0];
+    pub const PEAK: [f64; 2] = [0.0, 10.0];
+    pub const GONE: [f64; 2] = [0.0, 7.0];
+    pub const SHARE: [f64; 2] = [0.0, 1.0];
+    pub const SHAVE_TO: [f64; 2] = [-30.0, 70.0];
+    pub const LENGTH: [f64; 2] = [0.0, 2.2];
+    pub const LIFT: [f64; 2] = [0.0, 0.4];
+    pub const MESSY: [f64; 2] = [0.0, 1.5];
+    pub const WAVE: [f64; 2] = [0.0, 0.08];
+    pub const TURNS: [f64; 2] = [0.0, 5.0];
+    pub const LOCK: [f64; 2] = [0.02, 0.09];
+    pub const HEM: [f64; 2] = [-1.6, 0.3];
+    pub const BROW: [f64; 2] = [0.0, 0.3];
+    pub const TIE_AT: [f64; 2] = [-25.0, 85.0];
+    pub const TAIL: [f64; 2] = [0.1, 2.0];
+    pub const THICK: [f64; 2] = [0.5, 1.6];
+
+    /// A full head of hair cropped to its roots: what every other hairdo is told apart from.
+    pub const PLAIN: Hairdo = Hairdo {
+        line: [42.0, 10.0, -28.0],
+        temples: 0.0,
+        peak: 0.0,
+        gone: 0.0,
+        skin: 0.08,
+        shave: Shave::None,
+        shave_to: 40.0,
+        stubble: 0.4,
+        top: 0.0,
+        sides: 0.0,
+        back: 0.0,
+        run: Run::Down,
+        side: 1.0,
+        lift: 0.08,
+        stand: 0.0,
+        fall: 0.0,
+        messy: 0.12,
+        wave: 0.0,
+        turns: 0.0,
+        curl: 0.0,
+        lock: 0.04,
+        ends: Ends::Points,
+        hem: None,
+        front: Front::Away,
+        brow: 0.2,
+        tie: Tie::None,
+        tie_at: 6.0,
+        tail: 0.9,
+        thick: 1.0,
+    };
+
+    /// Whether any of it is longer than its roots.
+    pub fn grown(&self) -> bool {
+        self.long() > 0.0
+    }
+
+    /// Its greatest length.
+    pub fn long(&self) -> f64 {
+        self.top.max(self.sides).max(self.back)
+    }
+
+    /// How long the hair is that is rooted at a place: `d` degrees round the head from the front, `lat` degrees up.
+    /// The top reaches down to the hairline in front; the sides and the back begin under the crown.
+    pub fn length(&self, d: f64, lat: f64) -> f64 {
+        let around = mix(self.sides, self.back, step(100.0, 135.0, d));
+        let low = mix(self.top, around, step(45.0, 75.0, d));
+        mix(low, self.top, step(25.0, 50.0, lat))
+    }
+}
+
+words!(
+    /// The form of a moustache.
+    Moustache {
+        /// As it grows, to the corners of the mouth.
+        Plain "plain",
+        /// Its ends hang down beside the mouth.
+        Drooping "drooping",
+        /// Thick, over the upper lip.
+        Walrus "walrus",
+        /// Its ends turned up.
+        Handlebar "handlebar",
+        /// A thin line.
+        Pencil "pencil",
+        /// Down both sides of the mouth to the jaw.
+        Horseshoe "horseshoe",
+    }
+);
+words!(
+    /// The lower outline of a beard.
+    Outline {
+        Round "round",
+        Square "square",
+        Point "point",
+        Fork "fork",
+    }
+);
+
+/// The hair of the face: how long it is in each place; 0 is shaven.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Whiskers {
+    /// How thick the moustache is beside the usual; 0: none.
+    pub lip: f64,
+    pub moustache: Moustache,
+    /// How far the moustache goes to the side, and how far its ends go down.
+    pub wide: f64,
+    pub droop: f64,
+    /// Under the lower lip.
+    pub patch: f64,
+    pub chin: f64,
+    /// Along the jaw, on the cheeks over it, before the ears, and on the neck under the jaw.
+    pub jaw: f64,
+    pub cheeks: f64,
+    pub burns: f64,
+    pub neck: f64,
+    /// How high on the cheeks it grows, in degrees: -2 as it grows, -6 trimmed to a line.
+    pub high: f64,
+    pub outline: Outline,
+    /// How dark the shade of stubble is where the face is not shaven clean, 0 to 1.
+    pub shade: f64,
+    /// How many plaits its end is in.
+    pub plaits: u8,
+}
+
+impl Whiskers {
+    /// Least and most of each measure.
+    pub const LIP: [f64; 2] = [0.0, 1.8];
+    pub const WIDE: [f64; 2] = [0.08, 0.4];
+    pub const DROOP: [f64; 2] = [-0.08, 0.4];
+    pub const LENGTH: [f64; 2] = [0.0, 1.4];
+    pub const HIGH: [f64; 2] = [-30.0, 6.0];
+    pub const SHARE: [f64; 2] = [0.0, 1.0];
+
+    /// A face shaven clean.
+    pub const NONE: Whiskers = Whiskers {
+        lip: 0.0,
+        moustache: Moustache::Plain,
+        wide: 0.2,
+        droop: 0.02,
+        patch: 0.0,
+        chin: 0.0,
+        jaw: 0.0,
+        cheeks: 0.0,
+        burns: 0.0,
+        neck: 0.0,
+        high: -2.0,
+        outline: Outline::Round,
+        shade: 0.0,
+        plaits: 0,
+    };
+
+    /// Whether any of it is longer than a shade on the skin, the moustache apart.
+    pub fn grown(&self) -> bool {
+        self.long() > 0.0
+    }
+
+    /// Its greatest length, the moustache apart.
+    pub fn long(&self) -> f64 {
+        [self.patch, self.chin, self.jaw, self.cheeks, self.burns]
+            .into_iter()
+            .fold(self.neck, f64::max)
+    }
+}

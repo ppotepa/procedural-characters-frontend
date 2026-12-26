@@ -1,6 +1,8 @@
 //! Who is drawn: what a person looks like and wears, what they feel, and how they stand to another. Plain data.
 use super::style::words;
 
+pub use super::hairdo::{Ends, Front, Hairdo, Moustache, Outline, Run, Shave, Tie, Whiskers};
+
 words!(
     Cut {
         Crop "crop",
@@ -210,9 +212,11 @@ pub struct Person {
     pub jawline: f64,
     pub cheeks: f64,
     pub chin: f64,
-    pub cut: Cut,
+    /// How the hair is cut and worn: the measures of a [`Cut`] with a name, or any others.
+    pub hair: Hairdo,
     pub hat: Hat,
-    pub beard: Beard,
+    /// The hair of the face: the measures of a [`Beard`] with a name, or any others.
+    pub whiskers: Whiskers,
     pub outfit: Outfit,
     pub over: Over,
     pub weave: Weave,
@@ -259,9 +263,9 @@ impl Person {
         jawline: 1.0,
         cheeks: 1.0,
         chin: 1.0,
-        cut: Cut::Crop,
+        hair: Cut::Crop.hairdo(),
         hat: Hat::None,
-        beard: Beard::None,
+        whiskers: Whiskers::NONE,
         outfit: Outfit::Tunic,
         over: Over::None,
         weave: Weave::Plain,

@@ -1,0 +1,130 @@
+//! Where hair grows on a head: the hairline of a cut, what is shaven of it, and how far the head has gone bald.
+use super::hair::{line, worn};
+use super::hairdo::{Hairdo, Shave};
+use super::math::{clamp, mix, step, RAD};
+use super::person::Person;
+
+/// The skin under the hair: where it shows roots, and how much of the skin is seen through them.
+#[derive(Clone, Copy, Debug)]
+pub struct Scalp {
+    cut: Hairdo,
+    pub thin: f64,
+}
+impl Scalp {
+    /// How many degrees a place lies inside what has roots; none are where that is not above 0.
+    pub fn inside(&self, d: f64, lat: f64) -> f64 {
+        rooted(&self.cut, d, lat)
+    }
+}
+
+/// What of the head is under hair, for the skin beneath it, and what presses on it.
+#[derive(Clone, Debug)]
+pub struct Growth {
+    pub scalp: Scalp,
+}
+impl Growth {
+    pub fn new(person: &Person) -> Self {
+        let cut = worn(person);
+        // where the sides are shaven the skin is seen through what is left of them
+        let thin = match cut.shave {
+            Shave::Sides | Shave::Nape | Shave::Strip => cut.stubble,
+            _ => cut.skin,
+        };
+        Self {
+            scalp: Scalp { cut, thin },
+        }
+    }
+}
+
+/// The hairline of a cut as it grows, at a longitude away from the front: its latitude, both in degrees.
+pub fn natural(cut: &Hairdo, d: f64) -> f64 {
+    let [front, side, nape] = cut.line;
+    line(d, front, side, nape) + cut.temples * step(24.0, 38.0, d) * (1.0 - step(38.0, 56.0, d))
+        - cut.peak * (1.0 - step(0.0, 14.0, d))
+}
+
+/// The line over which the hair of a cut is longer than its roots.
+pub fn low(cut: &Hairdo, d: f64) -> f64 {
+    match cut.shave {
+        Shave::Sides => line(d, cut.line[0], cut.shave_to, cut.shave_to - 4.0),
+        Shave::Nape => natural(cut, d).max(mix(-90.0, cut.shave_to, step(96.0, 126.0, d))),
+        Shave::Tuft if d < 30.0 => 62.0,
+        Shave::Tuft => mix(
+            mix(34.0, 4.0, step(40.0, 74.0, d)),
+            -26.0,
+            step(96.0, 126.0, d),
+        ),
+        _ => natural(cut, d),
+    }
+}
+
+/// The line under which it is, where the top of the head is shaven.
+fn high(cut: &Hairdo, d: f64) -> Option<f64> {
+    match cut.shave {
+        Shave::Crown => Some(mix(cut.shave_to, cut.shave_to + 6.0, step(60.0, 110.0, d))),
+        Shave::Tuft if d < 30.0 => Some(82.0),
+        Shave::Tuft => Some(mix(
+            mix(6.0, 20.0, step(52.0, 80.0, d)),
+            34.0,
+            step(90.0, 130.0, d),
+        )),
+        _ => None,
+    }
+}
+
+/// The value of one of the eight stages of going bald, and between two of them.
+fn stage(table: [f64; 8], bald: f64) -> f64 {
+    let s = clamp(bald, 0.0, 7.0);
+    let i = (s.floor() as usize).min(6);
+    mix(table[i], table[i + 1], s - i as f64)
+}
+
+/// How many degrees a place lies inside a line `low` and under a line `high` on a head that has gone bald so far: the
+/// brow and the temples go back, a bare spot grows on the crown, the two meet, and at last a wreath is left.
+fn within(low: f64, high: Option<f64>, bald: f64, d: f64, lat: f64) -> f64 {
+    let mut edge = lat - low;
+    if let Some(high) = high {
+        edge = edge.min(high - lat);
+    }
+    if bald > 0.0 {
+        let brow = stage([0.0, 0.0, 2.0, 5.0, 9.0, 16.0, 30.0, 60.0], bald);
+        let temples = stage([0.0, 3.0, 9.0, 16.0, 22.0, 30.0, 40.0, 60.0], bald);
+        let back = mix(brow, temples, step(8.0, 34.0, d)) * (1.0 - step(50.0, 78.0, d));
+        let top = stage([120.0, 120.0, 120.0, 120.0, 82.0, 64.0, 46.0, 28.0], bald);
+        let spot = stage([0.0, 0.0, 0.0, 10.0, 18.0, 26.0, 36.0, 48.0], bald);
+        // the crown lies behind the top of the head
+        let (crown, at) = ([180.0 * RAD, 62.0 * RAD], [d * RAD, lat * RAD]);
+        let cos =
+            at[1].sin() * crown[1].sin() + at[1].cos() * crown[1].cos() * (at[0] - crown[0]).cos();
+        let from_crown = clamp(cos, -1.0, 1.0).acos() / RAD;
+        edge = edge
+            .min(lat - low - back)
+            .min(top - lat)
+            .min(from_crown - spot);
+    }
+    edge
+}
+
+/// How many degrees a place lies inside the hair of a cut that is longer than its roots; none of it grows where that
+/// is not above 0.
+pub fn inside(cut: &Hairdo, d: f64, lat: f64) -> f64 {
+    let edge = within(low(cut, d), high(cut, d), cut.gone, d, lat);
+    match cut.shave {
+        // a strip over the top: as far to either side of the middle as it is wide
+        Shave::Strip => {
+            let aside = clamp((lat * RAD).cos() * (d * RAD).sin(), -1.0, 1.0).asin() / RAD;
+            edge.min(cut.shave_to - aside)
+        }
+        _ => edge,
+    }
+}
+
+/// How many degrees a place lies inside what has roots: the hair of the cut and what is shaven beside it.
+pub fn rooted(cut: &Hairdo, d: f64, lat: f64) -> f64 {
+    match cut.shave {
+        Shave::Sides | Shave::Nape | Shave::Strip => {
+            within(natural(cut, d), None, cut.gone, d, lat)
+        }
+        _ => inside(cut, d, lat),
+    }
+}

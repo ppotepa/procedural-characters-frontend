@@ -1,8 +1,8 @@
 //! Nobody is bald who should not be: over the hairline of a cut the outermost thing on the head is hair.
 use super::super::actor::{Action, Actor};
-use super::super::cuts::style_of;
 use super::super::math::{cross, dot, sub, RAD, V3};
-use super::super::person::{Cut, Feelings, Person};
+use super::super::person::{Cut, Feelings, Person, Shave};
+use super::super::scalp;
 use super::super::scene::Scene;
 use super::super::style::Style;
 use super::super::{build_figure, Seen};
@@ -31,7 +31,7 @@ fn bare(cut: Cut, strands: f64) -> (f64, Option<[i32; 2]>) {
         ..Style::PLAIN
     };
     let person = Person {
-        cut,
+        hair: cut.hairdo(),
         ..Person::PLAIN
     };
     let feel = Feelings::default();
@@ -54,7 +54,8 @@ fn bare(cut: Cut, strands: f64) -> (f64, Option<[i32; 2]>) {
             .filter_map(|t| met(*t, marks.head, way))
             .fold(0.0, f64::max)
     };
-    let low = style_of(cut).low;
+    let worn = cut.hairdo();
+    let low = |d| scalp::low(&worn, d);
     let (mut asked, mut seen, mut first) = (0, 0, None);
     for lat in (-20..=88).step_by(6) {
         for lon in (-180..180).step_by(12) {
@@ -88,13 +89,9 @@ fn no_skull_shows_through_a_full_head_of_hair() {
     // however few locks a style draws (without the mass under the locks more than half of a cropped head is bare)
     for strands in [0.3, 1.0, 2.0] {
         for &cut in Cut::ALL {
-            let style = style_of(cut);
+            let hair = cut.hairdo();
             // those that show skin by what they are: thin on top, shaven at the sides
-            let balding = matches!(
-                cut,
-                Cut::Receding | Cut::Tonsure | Cut::Forelock | Cut::Undercut
-            );
-            if style.count == 0.0 || style.high.is_some() || balding {
+            if !hair.grown() || hair.shave != Shave::None || hair.gone > 0.0 {
                 continue;
             }
             let (share, first) = bare(cut, strands);

@@ -1,21 +1,21 @@
 //! The cuts of hair: where the hairline runs and where the locks lie.
 use super::super::actor::{Action, Actor, Body};
-use super::super::cuts::style_of;
 use super::super::math::sub;
 use super::super::person::{Cut, Feelings, Person};
+use super::super::scalp::low;
 use super::super::scene::Scene;
 use super::super::style::Style;
 use super::super::{build_figure, Seen};
 
 #[test]
 fn a_centre_part_leaves_no_bare_strip() {
-    let brow = (style_of(Cut::CentrePart).low)(0.0);
+    let brow = low(&Cut::CentrePart.hairdo(), 0.0);
     assert!(brow <= 44.0, "{brow}");
 }
 
 #[test]
 fn short_hair_recedes_at_the_temples() {
-    let low = style_of(Cut::Crop).low;
+    let low = |d| low(&Cut::Crop.hairdo(), d);
     let (temple, around) = (low(38.0), (low(20.0) + low(56.0)) / 2.0);
     assert!(temple >= around + 5.0, "{temple} over {around}");
 }
@@ -24,7 +24,7 @@ fn short_hair_recedes_at_the_temples() {
 fn before_the_face(cut: Cut) -> f64 {
     let style = Style::PLAIN;
     let person = Person {
-        cut,
+        hair: cut.hairdo(),
         ..Person::PLAIN
     };
     let feel = Feelings::default();

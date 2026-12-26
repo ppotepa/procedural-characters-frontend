@@ -1,105 +1,63 @@
 //! Beards and moustaches: shade on the cheeks, locks that grow on the jaw and hang from it, and a plait.
 use super::build::Build;
 use super::clump::{clump, Shape, BUNDLE, PLAIN};
-use super::hair::{free, place, plait, Hairline};
+use super::hair::{free, place, plait};
+use super::hairdo::Whiskers;
 use super::lying::Fall;
 use super::math::{add, app, bump, clamp, mix, mul, step, unit, RAD, V3};
-use super::person::Beard;
 use super::scene::{Scene, Sheet};
 
-/// What the face shows of a beard: how far up the cheeks, and whether as stubble alone.
+/// What the face shows of a beard: where it grows on the cheeks, and whether as a shade of stubble alone.
 #[derive(Clone, Copy, Debug)]
 pub struct OnFace {
-    pub high: Option<Hairline>,
-    pub shade: bool,
+    whiskers: Whiskers,
+}
+impl OnFace {
+    /// How high it grows at a longitude away from the front, in degrees, if any of it grows.
+    pub fn high(&self, d: f64) -> Option<f64> {
+        let w = &self.whiskers;
+        (w.grown() || w.shade > 0.0).then(|| high(w, d))
+    }
+
+    /// Whether it is no longer than a shade on the skin.
+    pub fn shade(&self) -> bool {
+        !self.whiskers.grown()
+    }
 }
 
-/// `high`: how far up the cheeks; `len`: on the cheeks and at the chin; `lip`: how far the moustache goes to the side
-/// and down; `shade`: it is no longer than a shade on the skin.
-#[derive(Clone, Copy)]
-struct BeardStyle {
-    high: Option<Hairline>,
-    len: [f64; 2],
-    lip: Option<[f64; 2]>,
-    shade: bool,
-    plait: bool,
+pub fn on_face(whiskers: Whiskers) -> OnFace {
+    OnFace { whiskers }
 }
-
-const NONE: BeardStyle = BeardStyle {
-    high: None,
-    len: [0.0; 2],
-    lip: None,
-    shade: false,
-    plait: false,
-};
 
 fn jaw(d: f64, a: f64, b: f64) -> f64 {
     mix(a, if d < 88.0 { b } else { -90.0 }, step(20.0, 72.0, d))
 }
 
-fn grown(high: Hairline, len: [f64; 2], lip: [f64; 2]) -> BeardStyle {
-    BeardStyle {
-        high: Some(high),
-        len,
-        lip: Some(lip),
-        ..NONE
+/// How high a beard grows at a longitude away from the front, in degrees; -90 where it does not.
+fn high(w: &Whiskers, d: f64) -> f64 {
+    let mut at = -90.0_f64;
+    if w.cheeks > 0.0 || w.jaw > 0.0 || w.shade > 0.0 {
+        at = at.max(jaw(d, -31.0, w.high));
     }
-}
-
-fn style_of(beard: Beard) -> BeardStyle {
-    match beard {
-        Beard::None => NONE,
-        Beard::Stubble => BeardStyle {
-            high: Some(|d| jaw(d, -29.0, -4.0)),
-            shade: true,
-            ..NONE
-        },
-        Beard::Moustache => BeardStyle {
-            lip: Some([0.2, 0.02]),
-            ..NONE
-        },
-        Beard::LongMoustache => BeardStyle {
-            lip: Some([0.3, 0.24]),
-            ..NONE
-        },
-        Beard::Sideburns => BeardStyle {
-            high: Some(|d| if d > 60.0 && d < 98.0 { 2.0 } else { -90.0 }),
-            len: [0.09, 0.09],
-            ..NONE
-        },
-        Beard::Goatee => grown(
-            |d| if d < 17.0 { -49.0 } else { -90.0 },
-            [0.1, 0.26],
-            [0.16, 0.04],
-        ),
-        Beard::Trimmed => grown(|d| jaw(d, -33.0, -6.0), [0.07, 0.1], [0.17, 0.03]),
-        Beard::Full => grown(|d| jaw(d, -31.0, -2.0), [0.13, 0.34], [0.2, 0.06]),
-        Beard::Long => grown(|d| jaw(d, -31.0, -2.0), [0.18, 0.95], [0.22, 0.12]),
-        Beard::Braided => BeardStyle {
-            plait: true,
-            ..grown(|d| jaw(d, -31.0, -2.0), [0.14, 0.24], [0.24, 0.16])
-        },
+    if w.burns > 0.0 && d > 60.0 && d < 98.0 {
+        at = at.max(2.0);
     }
-}
-
-pub fn on_face(beard: Beard) -> OnFace {
-    let style = style_of(beard);
-    OnFace {
-        high: style.high,
-        shade: style.shade,
+    if w.chin > 0.0 && d < 17.0 {
+        at = at.max(-49.0);
     }
+    at
 }
 
 pub fn beard(scene: &mut Scene, b: &mut Build) {
     let b: &Build = b;
-    let style = style_of(b.who.person.beard);
-    if !style.shade {
-        cheeks(scene, b, &style);
+    let w = b.who.person.whiskers;
+    if w.grown() {
+        cheeks(scene, b, &w);
     }
-    if let Some(lip) = style.lip {
-        moustache(scene, b, lip);
+    if w.lip > 0.0 {
+        moustache(scene, b, [w.wide, w.droop]);
     }
-    if style.plait {
+    if w.plaits > 0 {
         let path = [[0.0, -0.5, 0.38], [0.0, -0.75, 0.42], [0.0, -1.1, 0.42]];
         plait(scene, b, &path, 0.075, 3.5, false);
     }
@@ -109,10 +67,9 @@ pub fn beard(scene: &mut Scene, b: &mut Build) {
 const MASS: f64 = 0.2;
 
 /// The beard on cheeks and chin as one mass: the skin of the jaw moved out and down by how long the hair is there.
-fn cheeks(scene: &mut Scene, b: &Build, style: &BeardStyle) {
-    let Some(high) = style.high else {
-        return;
-    };
+fn cheeks(scene: &mut Scene, b: &Build, w: &Whiskers) {
+    // as long at the side as the longest of what grows there
+    let side = w.cheeks.max(w.jaw).max(w.burns);
     let (h, head, skull) = (b.k.m.h, b.k.f.head, &b.skull);
     let first = skull.ys.iter().position(|y| *y < 0.06).unwrap_or(0);
     let sheet = Sheet {
@@ -126,7 +83,7 @@ fn cheeks(scene: &mut Scene, b: &Build, style: &BeardStyle) {
     let start = scene.surf("beard", b.mats.beard, &sheet, |_, _, r, c| {
         let (lon, p) = (skull.lons[c], skull.point(first + r, c));
         let d = lon.abs();
-        let edge = high(d) - lat_of(p[1]);
+        let edge = high(w, d) - lat_of(p[1]);
         let mouth = d < 15.0 && p[1] > -0.375 && p[1] < -0.28;
         bare.push(edge <= 0.0 || mouth);
         if edge <= 0.0 || mouth {
@@ -135,8 +92,8 @@ fn cheeks(scene: &mut Scene, b: &Build, style: &BeardStyle) {
         }
         let chin = bump(lon, 46.0) * step(-0.24, -0.42, p[1]);
         let long = mix(
-            style.len[0] * mix(1.0, 0.55, step(55.0, 90.0, d)),
-            style.len[1].min(MASS),
+            side * mix(1.0, 0.55, step(55.0, 90.0, d)),
+            w.chin.min(MASS),
             chin,
         ) * step(0.0, 8.0, edge);
         // on the cheeks it stands off the skin, toward the chin it hangs
@@ -167,17 +124,17 @@ fn cheeks(scene: &mut Scene, b: &Build, style: &BeardStyle) {
             scene.vertices[start + r * nc + c].on = on.map(|x| x as f32);
         }
     }
-    if style.len[1] <= MASS {
+    if w.chin <= MASS {
         return;
     }
     // a long beard: clumps from the chin down to the chest
     for j in -2..=2 {
         let n = f64::from(j);
-        if high(n.abs() * 13.0) < -60.0 {
+        if high(w, n.abs() * 13.0) < -60.0 {
             continue;
         }
         let root = skull.on(n * 13.0, -60.0);
-        let long = (style.len[1] - 0.12) * (1.0 - 0.14 * n.abs());
+        let long = (w.chin - 0.12) * (1.0 - 0.14 * n.abs());
         let pts: Vec<V3> = (0..7)
             .map(|k| {
                 let t = f64::from(k) / 6.0;

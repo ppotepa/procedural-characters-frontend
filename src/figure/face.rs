@@ -168,7 +168,7 @@ pub fn drawing(scene: &mut Scene, b: &Build, mood: &state::FaceMood) -> Drawing 
     let face = Face {
         paints: paints(scene, b, mood, scalp.thin),
         scalp,
-        beard: beard::on_face(person.beard),
+        beard: beard::on_face(person.whiskers),
         look: [
             clamp(eyes[0] * 0.06, -0.026, 0.026),
             clamp(eyes[1] * 0.05, -0.014, 0.014),
@@ -542,15 +542,15 @@ impl Face {
 
     /// Where a beard grows on the cheeks: a shade of stubble, or skin under the locks.
     fn stubble(&self, at: Spot, my: f64, h: &mut Hit) {
-        let Some(high) = self.beard.high else {
+        let Some(high) = self.beard.high(at.u.abs()) else {
             return;
         };
-        let below = clamp(at.y * 2.0, -1.0, 1.0).asin() / RAD < high(at.u.abs());
+        let below = clamp(at.y * 2.0, -1.0, 1.0).asin() / RAD < high;
         if !below || (at.ax < 0.1 && my.abs() < 0.03) {
             return;
         }
         let n = noise(at.u * 1.6, at.y * 190.0);
-        if !self.beard.shade {
+        if !self.beard.shade() {
             h.mat = self.paints.under;
         } else if n > 0.32 {
             h.mat = self.paints.stub;
