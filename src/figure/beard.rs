@@ -4,12 +4,13 @@
 //! lower edge follows the outline, and may end in plaits. The shade of stubble on the skin reads the same field.
 use super::build::Build;
 use super::clump::{clump, Shape, BUNDLE, COIL, CURL, PLAIN, SPAN};
-use super::hair::{free, place, plait};
+use super::hair::{free, line as hat_line, place, plait};
 use super::hairdo::{Moustache, Outline, Whiskers};
 use super::lying::Fall;
 use super::math::{
     add, app, bump, clamp, cross, dot, len, mix, mixv, mul, noise, step, sub, unit, RAD, V3,
 };
+use super::person::Hat;
 use super::scene::{Scene, Sheet, Vertex};
 use super::skull::{outside, Skull};
 
@@ -112,6 +113,28 @@ fn lobes(p: V3, size: f64) -> f64 {
         top = top.max((1.0 - (d / 0.85).powi(2)).max(0.0).sqrt());
     }
     top
+}
+
+/// How far what is worn on the head lies over a place of the face, 0 to 1: `p` is the place from the middle of the
+/// head, `d` its degrees round from the front, `under` how far it is under the jaw. Hair there is not laid.
+fn worn_over(hat: Hat, chin: f64, p: V3, d: f64, under: f64) -> f64 {
+    // a beard that hangs from the chin is still seen there when the mail lies over all of its sides
+    let long = step(0.06, 0.16, chin);
+    let lat = (p[1] / len(p).max(1e-9)).clamp(-1.0, 1.0).asin() / RAD;
+    // down to which latitude it comes; hoods and mail close round the face and the neck
+    let edge = match hat {
+        Hat::Hood => mix(47.0, -60.0, step(42.0, 62.0, d)),
+        // a little back from its own edge: what lies just behind the edge still shows
+        Hat::MailCoif => mix(40.0, mix(0.0, -60.0, long), step(50.0, 68.0, d)),
+        Hat::Helmet => hat_line(d, 29.0, 0.0, -20.0),
+        Hat::KettleHat => 17.0,
+        _ => return 0.0,
+    };
+    let cap = step(edge - 7.0, edge - 1.0, lat);
+    match hat {
+        Hat::Hood => cap.max(step(0.2, 0.6, under)),
+        _ => cap,
+    }
 }
 
 /// The height of the lower edge of the jaw at a longitude away from the front.
@@ -338,6 +361,7 @@ fn mass(scene: &mut Scene, b: &Build, w: &Whiskers) {
     // rows down the face from the upper line to the edge of the jaw, then three that go under it to the throat
     const ROWS: usize = 19;
     const UNDER: usize = 3;
+    let hat = b.who.person.hat;
     let lons = columns();
     let nc = lons.len();
     let nr = ROWS + UNDER;
@@ -370,6 +394,10 @@ fn mass(scene: &mut Scene, b: &Build, w: &Whiskers) {
             let jaw = on_skull(bottom);
             let k = (0.205 / jaw[0].hypot(jaw[2] + 0.04)).min(1.0);
             let lower = 0.02 + 0.9 * w.neck.min(0.15) * step(80.0, 40.0, d);
+            // hair of the neck stands out from it as one low wedge
+            let wedge = step(84.0, 56.0, d) * clamp(w.neck / 0.025, 0.0, 1.0);
+            let k = k + wedge * 0.3 * w.neck.min(0.15) / jaw[0].hypot(jaw[2] + 0.04).max(0.1);
+            let lower = lower + wedge * 0.35 * w.neck.min(0.15);
             let throat = [jaw[0] * k, jaw[1] - lower, (jaw[2] + 0.04) * k - 0.04];
             (mixv(jaw, throat, t), bottom - 0.1 * t, t)
         };
@@ -424,7 +452,12 @@ fn mass(scene: &mut Scene, b: &Build, w: &Whiskers) {
             * step(HANGS, HANGS + 0.08, w.chin)
             * step(30.0, 16.0, d)
             * step(-0.35, -0.39, y);
-        let mut q = add(p, mul(out, mix(thick, thick.min(0.006), covered)));
+        let thick = mix(thick, thick.min(0.006), covered);
+        let hatted = worn_over(hat, w.chin, p, d, under);
+        if hatted > 0.9 {
+            *bare.last_mut().expect("a place was just put") = true;
+        }
+        let mut q = add(p, mul(out, mix(thick, -0.014, hatted)));
         if w.outline == Outline::Square {
             // full corners
             let corner = bump(d - 30.0, 13.0) * low;
@@ -503,8 +536,12 @@ fn hanging(scene: &mut Scene, b: &Build, w: &Whiskers) -> f64 {
     // half its depth
     let deep =
         (0.07 + 0.12 * short + 0.04 * side + 0.01 * drop.min(0.6)) * grow * (1.0 + 0.12 * w.curl);
+    // curls on a short chin beard are as wide as the chin and lie close on it, not a ball before it
+    let close = w.curl * step(0.35, 0.05, drop);
+    let wide = wide * (1.0 + 0.25 * close);
+    let deep = deep * (1.0 - 0.4 * close);
     // where its middle lies before the chin, so that its front stands before whatever grows there
-    let middle = 0.335 + 0.09 * short;
+    let middle = 0.335 + 0.09 * short - 0.03 * close;
     // how far each place across reaches below the chin, and how wide the beard is there on the way
     let reach = |x: f64| -> f64 {
         let x = x.abs();
@@ -691,7 +728,7 @@ fn moustache(scene: &mut Scene, b: &Build, w: &Whiskers) {
     let flat = mix(flat, 0.5, heavy);
     // the points are thick only so far, so that their middle stays over the lips
     let flat = if w.moustache == Moustache::Points {
-        0.7
+        0.35
     } else {
         flat
     };
