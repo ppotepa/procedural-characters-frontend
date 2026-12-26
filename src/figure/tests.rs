@@ -278,6 +278,51 @@ fn a_walker_does_not_slide() {
 }
 
 #[test]
+fn measures_of_hair_and_beard_come_back_from_text() {
+    use super::person::{Beard, Front, Hairdo, Moustache, Tie, Whiskers};
+    let mut settings = Settings::default();
+    settings.person.hair = Hairdo {
+        top: 0.4,
+        sides: 0.05,
+        front: Front::Quiff,
+        hem: Some(-0.1),
+        side: -1.0,
+        tie: Tie::Bun,
+        ..Cut::Bob.hairdo()
+    };
+    settings.person.whiskers = Whiskers {
+        lip: 1.2,
+        moustache: Moustache::Handlebar,
+        droop: -0.04,
+        chin: 0.3,
+        plaits: 2,
+        ..Whiskers::NONE
+    };
+    let mut again = Settings::default();
+    assert_eq!(again.read(&settings.write()), Some(Vec::new()));
+    assert_eq!(again, settings);
+    // a name, and one measure set over it; what is unknown or out of range is left out and named
+    let one = r#"{"person":{"cut":"bob","hair":{"top":0.3,"nothing":1},"beard":"full","whiskers":{"chin":9}}}"#;
+    let left = again.read(one).expect("it is JSON");
+    assert_eq!(left, ["person.hair", "person.whiskers"]);
+    assert_eq!(
+        again.person.hair,
+        Hairdo {
+            top: 0.3,
+            ..Cut::Bob.hairdo()
+        }
+    );
+    assert_eq!(again.person.whiskers, Beard::Full.whiskers());
+    // every cut and beard with a name is written as its name
+    for cut in Cut::ALL {
+        assert_eq!(Cut::of(&cut.hairdo()), Some(*cut));
+    }
+    for beard in Beard::ALL {
+        assert_eq!(Beard::of(&beard.whiskers()), Some(*beard));
+    }
+}
+
+#[test]
 fn settings_come_back_from_text() {
     let mut settings = Settings::default();
     settings

@@ -12,6 +12,12 @@ impl Json {
     pub(super) fn get(&self, key: &str) -> Option<&Json> {
         self.entries().iter().find(|e| e.0 == key).map(|e| &e.1)
     }
+    pub(super) fn is_null(&self) -> bool {
+        matches!(self, Json::Null)
+    }
+    pub(super) fn is_map(&self) -> bool {
+        matches!(self, Json::Map(_))
+    }
     /// What is not an object has no entries.
     pub(super) fn entries(&self) -> &[(String, Json)] {
         match self {
