@@ -97,18 +97,24 @@ fn soft(x: f64, y: f64) -> f64 {
     x.max(y) + h * h / (4.0 * k)
 }
 
-/// Each turns by what they themselves hold: the hostile squarely, who dislikes or is ashamed away.
-fn facing(s: &Toward, who: &Actor, k: f64) -> f64 {
+/// Each turns by what they themselves hold: the hostile squarely, who dislikes or is ashamed away. `met`: the other one
+/// looks through their own eyes, and this person turns further to them and never away.
+fn facing(s: &Toward, who: &Actor, k: f64, met: bool) -> f64 {
     let shame = who.feel.shame / 100.0;
     let away = clamp(
         s.dislike.max(s.grudge).max(shame).max(0.6 * s.scorn),
         0.0,
         1.0,
     );
-    let mut t = 45.0 + 7.0 * s.close - 10.0 * s.fear;
-    t = mix(t, -12.0, away);
+    let (usual, turned_away, least) = if met {
+        (75.0, 35.0, 25.0)
+    } else {
+        (45.0, -12.0, -30.0)
+    };
+    let mut t = usual + 7.0 * s.close - 10.0 * s.fear;
+    t = mix(t, turned_away, away);
     t = mix(t, 86.0, s.host);
-    clamp(45.0 + (t - 45.0) * k, -30.0, 86.0) * RAD
+    clamp(usual + (t - usual) * k, least, 86.0) * RAD
 }
 
 /// The gap two would like: the one who fears backs off, the hostile one presses nearer.
@@ -137,15 +143,17 @@ fn joined<'a>(
     bond: Bond,
     back: Bond,
     quiet: bool,
+    met: [bool; 2],
 ) -> [Actor<'a>; 2] {
-    let with = |other: &Actor<'a>, bond, back| Partner {
+    let with = |other: &Actor<'a>, bond, back, met| Partner {
         other: Box::new(other.clone()),
         bond,
         back,
         quiet,
+        met,
     };
-    let first = with(&two, bond, back);
-    let second = with(&one, back, bond);
+    let first = with(&two, bond, back, met[0]);
+    let second = with(&one, back, bond, met[1]);
     one.partner = Some(first);
     two.partner = Some(second);
     [one, two]
@@ -194,12 +202,12 @@ pub fn pair_up<'a>(
         other.at = Some([far / 2.0, -0.08]);
         other.turn = if both { -0.2 } else { -1.1 };
     } else {
-        let (wa, wb) = (facing(&ta, a, k), facing(&tb, b, k));
+        let (wa, wb) = (facing(&ta, a, k, false), facing(&tb, b, k, false));
         d = roomy(d, (a, wa), (b, wb));
         (one.at, one.turn) = (Some([-d / 2.0, 0.0]), wa);
         (two.at, two.turn) = (Some([d / 2.0, 0.0]), -wb);
     }
-    joined([one, two], bond, back, false)
+    joined([one, two], bond, back, false, [false; 2])
 }
 
 /// How much wider than the gap they would choose two may stand and still touch.
@@ -216,13 +224,26 @@ pub fn pair_at<'a>(
     back: Bond,
     gap: f64,
 ) -> Option<[Actor<'a>; 2]> {
+    pair_at_met(a, b, bond, back, gap, [false; 2])
+}
+
+/// `pair_at` where one of the two may be met: `met` says of each whether the other one looks through their own eyes
+/// (`Partner::met`).
+pub fn pair_at_met<'a>(
+    a: &Actor<'a>,
+    b: &Actor<'a>,
+    bond: Bond,
+    back: Bond,
+    gap: f64,
+    met: [bool; 2],
+) -> Option<[Actor<'a>; 2]> {
     let stands = |who: &Actor| !(who.action.moves() || who.action.busy() || who.action.lies());
     if !stands(a) || !stands(b) {
         return None;
     }
     let k = a.style.bonds;
     let (ta, tb) = (toward(bond), toward(back));
-    let (wa, wb) = (facing(&ta, a, k), facing(&tb, b, k));
+    let (wa, wb) = (facing(&ta, a, k, met[0]), facing(&tb, b, k, met[1]));
     let armed = [a, b].iter().any(|who| who.person.held != Held::None);
     let clear = if armed { HELD } else { 0.0 };
     if gap < roomy(0.0, (a, wa), (b, wb)).max(clear) {
@@ -236,7 +257,7 @@ pub fn pair_at<'a>(
         ..who.clone()
     };
     let two = [set(a, -gap / 2.0, wa), set(b, gap / 2.0, -wb)];
-    Some(joined(two, bond, back, quiet))
+    Some(joined(two, bond, back, quiet, met))
 }
 
 // ---------------------------------------------------------------- what the body does toward the other
@@ -302,6 +323,8 @@ struct Meeting<'a, 'b> {
     k: f64,
     walks: bool,
     free: bool,
+    /// The other one looks through their own eyes.
+    met: bool,
     /// The way to the other, across and to the front, in the figure's own space.
     dx: f64,
     dz: f64,
@@ -429,12 +452,7 @@ impl Meeting<'_, '_> {
     /// Where the eyes go, and the head after them.
     fn gaze(&self, p: &mut Pose, clock: f64) {
         let (s, k, who) = (&self.s, self.k, self.now);
-        let mut share = 0.24 + 0.58 * s.like + 0.1 * s.fam;
-        share = mix(share, 0.12, s.dislike);
-        share = mix(share, 0.14, s.grudge);
-        share = mix(share, 0.18, s.fear);
-        share = mix(share, 1.0, s.host);
-        let see = spell(who, 310.0, clock, 5.6, share, 0.45).max(s.host * s.host);
+        let see = seen(who, s, self.met, self.you.talk, clock);
         let shy = (s.fear.max(0.7 * s.grudge).max(0.5 * s.dislike) * (1.0 - s.host)).min(1.0);
         let seeing = self.weigh(see * (0.92 + 0.08 * s.like));
         let away = self.weigh((1.0 - see) * shy);
@@ -477,6 +495,31 @@ impl Meeting<'_, '_> {
     }
 }
 
+/// How much the eyes are on the other now: 1 on them, 0 away.
+fn seen(who: &Actor, s: &Toward, met: bool, you_talk: bool, clock: f64) -> f64 {
+    let share = if met {
+        // as people talk a step apart: the listener looks most, the speaker somewhat less
+        let mut share = if you_talk && !who.talk {
+            0.88
+        } else if who.talk {
+            0.7
+        } else {
+            0.8
+        };
+        share = mix(share, 0.45, s.dislike);
+        share = mix(share, 0.45, s.grudge);
+        share = mix(share, 0.5, s.fear);
+        mix(share, 1.0, s.host)
+    } else {
+        let mut share = 0.24 + 0.58 * s.like + 0.1 * s.fam;
+        share = mix(share, 0.12, s.dislike);
+        share = mix(share, 0.14, s.grudge);
+        share = mix(share, 0.18, s.fear);
+        mix(share, 1.0, s.host)
+    };
+    spell(who, 310.0, clock, 5.6, share, 0.45).max(s.host * s.host)
+}
+
 /// What the other's presence does to a pose. `now` is this one with the time as the body keeps it, `given` as the
 /// scene has them.
 pub(super) fn bonded(p: &mut Pose, now: &Actor, given: &Actor, _beat: f64, clock: f64) {
@@ -498,6 +541,7 @@ pub(super) fn bonded(p: &mut Pose, now: &Actor, given: &Actor, _beat: f64, clock
         k,
         walks,
         free: !now.action.busy(),
+        met: partner.met,
         dx: dir[0] / far,
         dz: dir[2] / far,
         you,

@@ -48,6 +48,9 @@ pub struct Partner<'a> {
     pub back: Bond,
     /// They do not touch: for a look at how the other one stands before any touch.
     pub quiet: bool,
+    /// The other one is whoever looks at the picture through their own eyes: this person stands turned to them and
+    /// looks at them as one does at whom one talks with.
+    pub met: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -164,6 +167,7 @@ impl<'a> Actor<'a> {
             bond: p.back,
             back: p.bond,
             quiet: false,
+            met: false,
         };
         Some(Self {
             partner: Some(back),

@@ -3,7 +3,7 @@ use super::super::math::{len, rx, sub};
 use super::super::person::{Bond, Feelings, Held, Person};
 use super::super::pose::{Skeleton, L, R};
 use super::super::style::Style;
-use super::{pair_at, pair_up};
+use super::{facing, pair_at, pair_up, seen, toward};
 
 /// What the first holds toward the second in some scenes: nothing, friendship, fear, a grudge, hostility.
 fn ties() -> [Bond; 5] {
@@ -143,4 +143,39 @@ fn hands_meet_only_where_the_gap_lets_them() {
     };
     assert!(touches(gap) > 0);
     assert_eq!(touches(gap + 0.2), 0);
+}
+
+#[test]
+fn one_who_is_met_turns_to_the_other() {
+    let (style, feel) = (Style::PLAIN, Feelings::default());
+    let person = Person::someone(3);
+    let who = Actor::new(&style, &person, &feel, Action::Idle);
+    let degrees = |bond: Bond, met: bool| facing(&toward(bond), &who, 1.0, met).to_degrees();
+    assert!((degrees(Bond::default(), false) - 45.0).abs() < 1e-9);
+    assert!((degrees(Bond::default(), true) - 75.0).abs() < 1e-9);
+    let disliked = Bond {
+        liking: -100.0,
+        ..Bond::default()
+    };
+    assert!(degrees(disliked, true) >= 30.0);
+}
+
+#[test]
+fn one_who_is_met_looks_at_the_other_most_of_the_time() {
+    let (style, feel) = (Style::PLAIN, Feelings::default());
+    let person = Person::someone(3);
+    let mut who = Actor::new(&style, &person, &feel, Action::Idle);
+    let s = toward(Bond::default());
+    let share = |who: &Actor, met: bool, you_talk: bool| {
+        let on = (0..1200)
+            .filter(|&n| seen(who, &s, met, you_talk, f64::from(n) * 0.1) > 0.5)
+            .count();
+        on as f64 / 1200.0
+    };
+    let (listens, alone) = (share(&who, true, true), share(&who, false, true));
+    assert!(listens >= 0.8, "{listens}");
+    assert!(alone <= 0.4, "{alone}");
+    who.talk = true;
+    let speaks = share(&who, true, false);
+    assert!((0.6..=0.8).contains(&speaks), "{speaks}");
 }
