@@ -98,7 +98,8 @@ fn on_mass(skull: &Skull, cut: &Hairdo, cover: Option<Hairline>, p: V3, over: f6
     if cut.shave != Shave::None && lat < low(cut, d) {
         return p;
     }
-    let mut at = lat.max(low(cut, d) + 8.0);
+    // (over a fade the mass has its depth only where the fade ends)
+    let mut at = lat.max(low(cut, d) + cut.fade.max(8.0));
     // long hair falls from where the head is widest instead of curving in to the neck under the mass
     at = mix(at, at.max(6.0), step(0.5, 0.9, cut.long()));
     let deep = depth(cut, cover, lon, at).max(0.0);
@@ -177,6 +178,7 @@ fn grow(
         let d = lon.abs();
         // low on the nape a clump would stand off as a flap
         if lat < -5.0
+            || d < 85.0
             || inside(cut, d, lat) < 0.0
             || cover.is_some_and(|f| lat > f(d) + 3.0 || d < 52.0)
         {
@@ -186,7 +188,7 @@ fn grow(
         let own = Own {
             draw: &|n| hash(k * 1.618 + n * 0.731),
             lift: None,
-            long: cut.length(d, lat) * (0.55 + 0.25 * hash(k * 1.618)),
+            long: cut.length(d, lat) * (0.4 + 0.2 * hash(k * 1.618)),
             stop: cut.hem.unwrap_or(-9.0),
             top: lat > 40.0,
         };
@@ -287,9 +289,9 @@ fn lock_way(skull: &Skull, cut: &Hairdo, covered: bool, own: &Own, root: V3) -> 
         v = add(
             v,
             [
-                (draw(100.0 + k) - 0.5) * cut.messy,
-                (draw(200.0 + k) - 0.5) * cut.messy * 0.6,
-                (draw(300.0 + k) - 0.5) * cut.messy,
+                (draw(100.0 + k) - 0.5) * cut.messy.min(0.35),
+                (draw(200.0 + k) - 0.5) * cut.messy.min(0.35) * 0.6,
+                (draw(300.0 + k) - 0.5) * cut.messy.min(0.35),
             ],
         );
         let brow = fringe(cut).unwrap_or(0.2);
@@ -374,6 +376,22 @@ fn turn_end(skull: &Skull, ends: Ends, long: f64, pts: &mut [V3], outs: &[V3]) {
     }
 }
 
+/// Untidy hair: locks leave the mass a little and unevenly, more toward their ends.
+fn ruffle(messy: f64, draw: &dyn Fn(f64) -> f64, pts: &mut [V3], outs: &[V3]) {
+    let much = 0.07 * clamp(messy - 0.3, 0.0, 1.0);
+    if much <= 0.0 {
+        return;
+    }
+    let n = pts.len();
+    for (k, (p, o)) in pts.iter_mut().zip(outs).enumerate() {
+        let t = k as f64 / (n - 1).max(1) as f64;
+        // never toward the face
+        let free = 1.0 - step(0.0, 0.2, p[2]);
+        let out = (draw(400.0 + 0.45 * k as f64) - 0.35) * much * t * free;
+        *p = add(*p, mul(*o, out));
+    }
+}
+
 /// Lays soft or deep waves on a way: ridges at even heights, so that neighbours wave together.
 fn wave_way(cut: &Hairdo, phase: f64, pts: &mut [V3], outs: &[V3]) {
     if cut.wave <= 0.0 || cut.turns <= 0.0 || ringlets(cut) {
@@ -433,7 +451,14 @@ fn even(pts: &[V3], outs: &[V3], rows: usize, share: f64) -> (Vec<V3>, Vec<V3>) 
 }
 
 /// One sheet of hair through ways that lie side by side.
-fn sheet(scene: &mut Scene, b: &Build, run: &[&Way], rows: usize, cut: &Hairdo, parted: f64) {
+fn sheet(
+    scene: &mut Scene,
+    b: &Build,
+    run: &[&Way],
+    rows: usize,
+    cut: &Hairdo,
+    [parted, thick]: [f64; 2],
+) {
     let h = b.k.m.h;
     let cols: Vec<f64> = (0..run.len())
         .map(|i| run[0].0 + 360.0 / ROUND as f64 * i as f64)
@@ -453,7 +478,7 @@ fn sheet(scene: &mut Scene, b: &Build, run: &[&Way], rows: usize, cut: &Hairdo, 
             let up = unit(sub(pts[rows - 2], pts[rows - 1]));
             return add(
                 pts[rows - 1],
-                add(mul(outs[rows - 1], -0.055 * h), mul(up, 0.02 * h)),
+                add(mul(outs[rows - 1], -thick * h), mul(up, 0.02 * h)),
             );
         }
         // toward its end the mass parts into locks: one way lies a little further out than the next
@@ -498,6 +523,8 @@ struct Ring {
     jag: f64,
     /// No way is longer than this.
     most: f64,
+    /// Whether no other ring shows under its end: the outline of the cut, which alone is turned under or out.
+    outline: bool,
 }
 
 /// The hair of a cut as sheets: ways side by side round the head, each just under the mass on the skull where it lies
@@ -542,6 +569,12 @@ pub(super) fn sheets(scene: &mut Scene, b: &Build, cut: &Hairdo, hat: &Covered) 
         let under = cut.tie_at.max(10.0) - 6.0;
         rings = vec![(under, 55.0)];
     }
+    // short round the head and turned under, or combed across a bare crown: the mass alone is the cut, and sheets
+    // on it would only open slits
+    let combed = cut.gone >= 2.0 && cut.gone < 4.5 && cut.run != Run::Down;
+    if around <= 0.45 && (cut.ends == Ends::Under || combed) {
+        rings.clear();
+    }
     let coiled = ringlets(cut) && !covered;
     // behind ringlets hangs a plain sheet of the same hair, so that nothing shows through between them
     if coiled {
@@ -551,10 +584,17 @@ pub(super) fn sheets(scene: &mut Scene, b: &Build, cut: &Hairdo, hat: &Covered) 
         _ if coiled => 9,
         _ if cut.wave > 0.0 && cut.turns > 0.0 => 15,
         _ if cut.long() > 0.8 => 14,
+        _ if cut.lift > 0.25 => 10,
         _ => 7,
     };
+    // where the top is shorter than what hangs, the upper layers end on the lower ones
+    let layered = step(0.9, 0.6, cut.top / around.max(SHORT));
+    let many = rings.len();
     for (layer, (top, front)) in rings.into_iter().enumerate() {
+        let lowest = layer + 1 == many;
+        let outline = many == 1 || if layered > 0.5 { lowest } else { layer == 0 };
         let ring = Ring {
+            outline,
             top,
             front,
             layer: layer as f64,
@@ -562,11 +602,12 @@ pub(super) fn sheets(scene: &mut Scene, b: &Build, cut: &Hairdo, hat: &Covered) 
             jag,
             most: if coiled { 0.8 * cut.long() } else { 9.0 },
         };
-        lay(scene, b, cut, hat, ring, rows);
+        lay(scene, b, cut, hat, ring, rows, layered);
     }
     if coiled {
         coils(scene, b, cut);
     }
+    across(scene, b, cut, hat);
 }
 
 /// The latitude a way is rooted at: as high as hair grows there, no higher than `top`.
@@ -599,7 +640,15 @@ fn onto_body(b: &Build, cut: &Hairdo, pts: &[V3], outs: &[V3], gap: f64) -> [Vec
 }
 
 /// One ring of the sheets of a cut.
-fn lay(scene: &mut Scene, b: &Build, cut: &Hairdo, hat: &Covered, ring: Ring, rows: usize) {
+fn lay(
+    scene: &mut Scene,
+    b: &Build,
+    cut: &Hairdo,
+    hat: &Covered,
+    ring: Ring,
+    rows: usize,
+    layered: f64,
+) {
     let (skull, h) = (&b.skull, b.k.m.h);
     let covered = hat.cover.is_some();
     let lined = cut.ends != Ends::Points;
@@ -618,6 +667,8 @@ fn lay(scene: &mut Scene, b: &Build, cut: &Hairdo, hat: &Covered, ring: Ring, ro
         };
         let top = ring.layer == 0.0;
         let mut long = cut.length(d, lat);
+        // a layer that lies on another
+        let over_another = !ring.outline && layered > 0.5;
         if !top {
             // hair of one length ends together: what is rooted lower is so much shorter
             let same = step(0.55, 0.95, cut.top / cut.length(d, 0.0).max(SHORT));
@@ -639,7 +690,11 @@ fn lay(scene: &mut Scene, b: &Build, cut: &Hairdo, hat: &Covered, ring: Ring, ro
         // what differs from way to way changes slowly round the head: neighbours go together
         let (x, z) = ((lon * RAD).cos() * 2.2, (lon * RAD).sin() * 2.2);
         let draw = |n: f64| noise(x + n * 7.3 + ring.layer * 31.0, z + n * 0.37);
-        let zone = cut.length(d, 0.0);
+        // an upper layer of layered hair is cut shorter than what hangs under it
+        let mut zone = cut.length(d, 0.0);
+        if over_another {
+            zone = mix(zone, long, 0.6);
+        }
         let mut stop = cut.hem.unwrap_or(-9.0);
         let reach = if lined {
             // an under layer ends above the outer one, out of sight
@@ -664,10 +719,20 @@ fn lay(scene: &mut Scene, b: &Build, cut: &Hairdo, hat: &Covered, ring: Ring, ro
         }
         for (k, p) in pts.iter_mut().enumerate() {
             // it leaves the head on the surface of the mass and rises over it
-            let over = mix(0.0, 0.018, step(0.0, 3.0, k as f64));
-            *p = on_mass(skull, cut, hat.cover, *p, over);
+            // a thick mass is round: the flat faces of a sheet must clear it
+            let clear = 0.018 + 0.07 * (cut.lift - 0.2).max(0.0);
+            let over = mix(0.0, clear, step(0.0, 3.0, k as f64));
+            // all is laid for a parting on one side and mirrored at the end, the mass too
+            let unturned = Hairdo {
+                side: cut.side.abs(),
+                ..*cut
+            };
+            *p = on_mass(skull, &unturned, hat.cover, *p, over);
         }
-        turn_end(skull, cut.ends, zone, &mut pts, &outs);
+        if ring.outline {
+            turn_end(skull, cut.ends, zone, &mut pts, &outs);
+        }
+        ruffle(cut.messy, &draw, &mut pts, &outs);
         // all layers wave in one phase, or they would cross
         wave_way(cut, 1.4 * noise(x + 51.0, z), &mut pts, &outs);
         let pts: Vec<V3> = pts.iter().map(|p| mirrored(*p, cut.side)).collect();
@@ -678,14 +743,26 @@ fn lay(scene: &mut Scene, b: &Build, cut: &Hairdo, hat: &Covered, ring: Ring, ro
         // a lower layer lies under the one above it, so that they do not cut through each other in teeth
         for (p, o) in way.iter_mut().zip(&outs) {
             // but never into the clothes: in a run the back comes up to meet it
-            *p = b
-                .lying
-                .press(sub(*p, mul(*o, 0.024 * h * ring.layer)), 0.014);
+            *p = b.lying.press(
+                sub(
+                    *p,
+                    mul(
+                        *o,
+                        (if layered > 0.5 { 0.013 } else { 0.024 }) * h * ring.layer,
+                    ),
+                ),
+                0.014,
+            );
         }
         // the points are of unequal widths and depths: they follow a noise round the head, not every other way
         let short = step(0.3, 0.7, noise(x * 1.9 + ring.layer * 5.0, z * 1.9));
         let end = even(&way, &outs, 2, 1.0).0[1];
-        let (pts, outs) = even(&way, &outs, rows, 1.0 - ring.jag * short);
+        let broken = if over_another {
+            0.05 + 0.2 * step(0.32, 0.68, noise(x * 2.4 + 11.0, z * 2.4))
+        } else {
+            ring.jag * short
+        };
+        let (pts, outs) = even(&way, &outs, rows, 1.0 - broken);
         ways.push(Some((turn, pts, outs, end)));
     }
     let n = ways.len();
@@ -711,7 +788,13 @@ fn lay(scene: &mut Scene, b: &Build, cut: &Hairdo, hat: &Covered, ring: Ring, ro
         if s + 1 == count || !joined[j] {
             // fewer ways than these would hang as a lone narrow lock
             if run.len() >= BROAD {
-                sheet(scene, b, &run, rows, cut, parted);
+                // an end that lies on a layer goes down into it: no shade and no gap shows under it
+                let thick = if !ring.outline && layered > 0.5 {
+                    0.022
+                } else {
+                    0.055
+                };
+                sheet(scene, b, &run, rows, cut, [parted, thick]);
             }
             run.clear();
         }
@@ -804,6 +887,88 @@ fn coils(scene: &mut Scene, b: &Build, cut: &Hairdo) {
     }
 }
 
+/// The locks laid across a bare crown: flat on the height the hair had, from the side they grow on over the top.
+fn across(scene: &mut Scene, b: &Build, cut: &Hairdo, hat: &Covered) {
+    let much = step(2.0, 3.0, cut.gone) * (1.0 - step(4.0, 4.5, cut.gone));
+    let long = cut.top;
+    if hat.cover.is_some() || cut.run == Run::Down || much <= 0.0 || long < 0.35 {
+        return;
+    }
+    let (skull, head, h) = (&b.skull, b.k.f.head, b.k.m.h);
+    let full = Hairdo {
+        gone: 0.0,
+        side: cut.side.abs(),
+        ..*cut
+    };
+    // longitude and latitude of where each lock passes
+    let ways: [[[f64; 2]; 5]; 2] = if cut.run == Run::Side {
+        [
+            [
+                [105.0, 36.0],
+                [115.0, 56.0],
+                [180.0, 66.0],
+                [-125.0, 55.0],
+                [-110.0, 38.0],
+            ],
+            [
+                [130.0, 34.0],
+                [145.0, 48.0],
+                [180.0, 52.0],
+                [-148.0, 46.0],
+                [-130.0, 34.0],
+            ],
+        ]
+    } else {
+        [
+            [
+                [24.0, 66.0],
+                [60.0, 76.0],
+                [150.0, 72.0],
+                [176.0, 54.0],
+                [180.0, 34.0],
+            ],
+            [
+                [-24.0, 66.0],
+                [-60.0, 76.0],
+                [-150.0, 72.0],
+                [-176.0, 54.0],
+                [-180.0, 34.0],
+            ],
+        ]
+    };
+    for (n, way) in ways.iter().enumerate() {
+        let way: Vec<V3> = way
+            .iter()
+            .map(|[lon, lat]| {
+                let on = skull.on(*lon, *lat);
+                let k = 1.0 + depth(&full, hat.cover, *lon, *lat).max(0.0) * 0.93;
+                let p = [
+                    on[0] * k,
+                    0.1 + (on[1] - 0.1) * k,
+                    (on[2] + 0.032) * k - 0.032,
+                ];
+                mirrored(p, cut.side)
+            })
+            .collect();
+        let pts: Vec<V3> = super::cloth::smooth_path(&way, 11);
+        let outs: Vec<V3> = pts
+            .iter()
+            .map(|p| app(&head, unit([p[0], p[1] - 0.1, p[2] + 0.032])))
+            .collect();
+        let pts: Vec<V3> = pts.iter().map(|p| free(b, *p)).collect();
+        let shape = Shape {
+            wide: 0.085 * much * h,
+            head: h,
+            thick: 0.12,
+            blunt: 0.7,
+            merged: 0.8,
+            id: 600.0 + n as f64,
+            kind: PLAIN,
+        };
+        clump(scene, "hair", b.mats.mane, &pts, &outs, shape);
+    }
+}
+
 /// A few clumps over the sheets of an unruly cut.
 pub(super) fn clumps(scene: &mut Scene, b: &Build, cut: &Hairdo, hat: &Covered) {
     let Some(cut) = &leaving(cut) else { return };
@@ -815,7 +980,7 @@ pub(super) fn clumps(scene: &mut Scene, b: &Build, cut: &Hairdo, hat: &Covered) 
     // nor has short hair: on it a clump stands off as a flap
     let wanted = clamp((cut.messy - 0.1) * 25.0, 0.0, 11.0) * step(0.36, 0.6, cut.long());
     let wanted = if wanted < 2.0 { 0.0 } else { wanted };
-    let wide = 1.25 * cut.lock * (23.0 / wanted.max(8.0)).sqrt();
+    let wide = 0.85 * cut.lock * (23.0 / wanted.max(8.0)).sqrt();
     let calm = Hairdo {
         messy: cut.messy * 0.5,
         ..*cut
