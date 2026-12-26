@@ -155,12 +155,14 @@ fn any_hairdo(d: &mut Draw) -> Hairdo {
         tips: d.of_range(Hairdo::TIPS),
         salt: d.of_range(share),
         ropes: d.of_range(share),
+        band: d.of_range(Hairdo::BAND),
     }
 }
 
 /// The most triangles the hair of any measures may have: more than that of a named row (14,000), as long, waved and
-/// straying hair with a plait has up to 15,308 of the drawn.
-const ANY_HAIR: usize = 16_000;
+/// straying hair has up to 15,112 of the drawn before what it is tied into and a band round the head, which bring it
+/// to 16,880.
+const ANY_HAIR: usize = 17_500;
 /// What hair may reach beyond its length (and its tail, if tied), from the middle of the head, in head heights: the
 /// skull it is rooted on (0.5) and a little for how far it stands off it, a knot, a curl or a wave.
 const MARGIN: f64 = 0.6;
@@ -329,6 +331,7 @@ fn ends_of_hair(row: Hairdo) -> Vec<(String, Hairdo)> {
         "tips" tips: Hairdo::TIPS;
         "salt" salt: Hairdo::SHARE;
         "ropes" ropes: Hairdo::SHARE;
+        "band" band: Hairdo::BAND;
     );
     all
 }

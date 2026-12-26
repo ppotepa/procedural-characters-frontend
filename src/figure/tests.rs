@@ -299,6 +299,7 @@ fn measures_of_hair_and_beard_come_back_from_text() {
         tips: 0.2,
         salt: 0.7,
         ropes: 0.5,
+        band: 0.03,
         ..Cut::Bob.hairdo()
     };
     settings.person.whiskers = Whiskers {

@@ -67,6 +67,10 @@ words!(
         TemplePlaits "templePlaits",
         /// A tail at the nape, bound round with a band from its root down most of its length.
         BoundTail "boundTail",
+        /// Two plaits, one before each ear, that hang beside the cheek and are looped back up to where they begin.
+        Loops "loops",
+        /// One knot at the side of the head, over the ear.
+        SideKnot "sideKnot",
     }
 );
 words!(
@@ -168,6 +172,9 @@ pub struct Hairdo {
     /// How far the strands are twisted into ropes, each as wide as a lock: 0 loose hair, 1 locks or small plaits all
     /// their length; on the skull, rows of them with the skin between.
     pub ropes: f64,
+    /// A band of cloth or leather round the head over the hair, across the top of the brow: its width in head
+    /// heights, 0 none.
+    pub band: f64,
 }
 
 impl Hairdo {
@@ -192,6 +199,7 @@ impl Hairdo {
     pub const FADE: [f64; 2] = [0.0, 40.0];
     pub const SHEEN: [f64; 2] = [0.0, 2.0];
     pub const TIPS: [f64; 2] = [0.0, 0.4];
+    pub const BAND: [f64; 2] = [0.0, 0.07];
 
     /// A full head of hair cropped to its roots: what every other hairdo is told apart from.
     pub const PLAIN: Hairdo = Hairdo {
@@ -229,6 +237,7 @@ impl Hairdo {
         tips: 0.0,
         salt: 0.0,
         ropes: 0.0,
+        band: 0.0,
     };
 
     /// Whether any of it is longer than its roots.
@@ -294,6 +303,7 @@ impl Hairdo {
             tips: m(self.tips, other.tips),
             salt: m(self.salt, other.salt),
             ropes: m(self.ropes, other.ropes),
+            band: m(self.band, other.band),
             ..*self
         }
     }

@@ -112,7 +112,8 @@ fn hair_row(hair: &Hairdo) -> Vec<String> {
         sheen,
         tips,
         salt,
-        ropes
+        ropes,
+        band
     )
 }
 

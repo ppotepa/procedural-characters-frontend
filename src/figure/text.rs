@@ -261,6 +261,7 @@ fn read_hair(to: &mut Hairdo, name: &str, v: &Json) -> bool {
         "tips" => set(&mut to.tips, within(Hairdo::TIPS)),
         "salt" => set(&mut to.salt, within(Hairdo::SHARE)),
         "ropes" => set(&mut to.ropes, within(Hairdo::SHARE)),
+        "band" => set(&mut to.band, within(Hairdo::BAND)),
         _ => false,
     }
 }
@@ -554,6 +555,7 @@ fn hair_of(h: &Hairdo) -> Json {
         ("tips", Json::Number(h.tips)),
         ("salt", Json::Number(h.salt)),
         ("ropes", Json::Number(h.ropes)),
+        ("band", Json::Number(h.band)),
     ])
 }
 fn whiskers_of(w: &Whiskers) -> Json {

@@ -6,6 +6,7 @@ use super::cloth::smooth_path;
 use super::clump::{clump, Shape, BUNDLE, PLAIN, ROPE};
 use super::hair::{free, place};
 use super::hairdo::{Hairdo, Tie};
+use super::hats;
 use super::math::{add, app, clamp, cross, dot, len, mix, mixv, mul, step, sub, unit, RAD, V3};
 use super::person::Carry;
 use super::scalp::{inside, low};
@@ -83,6 +84,13 @@ fn places(cut: &Hairdo) -> Vec<At> {
         Tie::Plaits => two(132.0, clamp(at, -20.0, 35.0)),
         // at the temples, above and before the ears
         Tie::TemplePlaits => two(66.0, clamp(at, 0.0, 30.0)),
+        // before the ears, a little higher or lower as `tie_at` asks
+        Tie::Loops => two(66.0, clamp(12.0 + 0.25 * at, 6.0, 30.0)),
+        // over the ear, and toward the temple the higher it is
+        Tie::SideKnot => {
+            let lat = clamp(12.0 + 0.4 * at, 10.0, 40.0);
+            one(side * mix(96.0, 72.0, step(12.0, 36.0, lat)), lat)
+        }
         Tie::None | Tie::Crown => Vec::new(),
     }
 }
@@ -103,7 +111,8 @@ fn surface(b: &Build, cut: &Hairdo, at: At) -> V3 {
 pub(super) fn high(cut: &Hairdo) -> bool {
     let at = own(cut).at;
     match cut.tie {
-        Tie::Crown | Tie::HalfBun => true,
+        // what sits over the ear or stands off the side has no room under anything
+        Tie::Crown | Tie::HalfBun | Tie::SideKnot => true,
         Tie::Tail | Tie::BoundTail | Tie::Tails | Tie::HalfTail => at >= 30.0,
         Tie::SideTail => at >= SIDE_UNDER,
         Tie::Bun | Tie::Buns => at >= 20.0,
@@ -124,7 +133,7 @@ pub(super) fn gathered(cut: &Hairdo) -> V3 {
     let back = (1.0 - ((y - 0.1) / 0.402).powi(2)).max(0.05).sqrt();
     // two places are one gathering place at the back of the head
     let lon = match cut.tie {
-        Tie::Tails | Tie::Buns | Tie::Plaits => 180.0,
+        Tie::Tails | Tie::Buns | Tie::Plaits | Tie::Loops => 180.0,
         _ => at.lon,
     } * RAD;
     let wide = (c * 1.15).min(1.0);
@@ -342,7 +351,7 @@ fn body(
         ..Sheet::new(
             0.0,
             if twist.far > 0.0 {
-                3.0 * twist.round
+                2.0 * twist.round
             } else {
                 9.0
             },
@@ -515,13 +524,13 @@ fn rope_ends(
     seed: f64,
     twist: Ropes,
 ) {
-    const ENDS: usize = 7;
+    const ENDS: usize = 5;
     let count = path.len();
     let from = count * 2 / 3;
     for j in 0..ENDS {
         let (s, c) = (TAU * (j as f64 + 0.3) / ENDS as f64).sin_cos();
         // the one hangs further than the next
-        let more = [0.55, 0.1, 0.8, 0.3, 0.65, 0.0, 0.4][j];
+        let more = [0.55, 0.1, 0.8, 0.3, 0.65][j];
         let pts: Vec<V3> = (from..count)
             .map(|k| {
                 let along = unit(sub(path[(k + 1).min(count - 1)], path[k - 1]));
@@ -799,6 +808,8 @@ enum Lies {
     Front,
     /// As `Front`, and on top of the loose hair that is laid already.
     Over,
+    /// Along the path as it is given, which holds it where it is, and ends where it began: it has no loose end.
+    Laid,
 }
 
 /// The same, met with the body as told and cut to hang `hangs` head heights, if not the whole path. A link begins every `spacing` head heights from the root, or further apart
@@ -820,6 +831,9 @@ fn braid(
     let (h, head) = (b.k.m.h, b.k.f.head);
     let line: Vec<V3> = if ring {
         mid.iter().map(|p| place(b, *p)).collect()
+    } else if lies == Lies::Laid {
+        let pts: Vec<V3> = mid.iter().map(|p| free(b, *p)).collect();
+        laid_on(b, &pts, r * h * 0.8)
     } else {
         let pts: Vec<V3> = mid
             .iter()
@@ -858,7 +872,7 @@ fn braid(
         ));
         let at = along_line.at(s_at);
         let held = unit(along_line.of(&outward, s_at));
-        let out = if ring {
+        let out = if ring || lies == Lies::Laid {
             held
         } else {
             let lean = unit(sub(at, b.lying.lean(at)));
@@ -868,7 +882,8 @@ fn braid(
         let side = unit(cross(along, out));
         let out = unit(cross(side, along));
         let s = if i % 2 == 0 { 1.0 } else { -1.0 };
-        let q = r * h * if ring { 1.0 } else { 1.0 - 0.22 * t };
+        let whole = ring || lies == Lies::Laid;
+        let q = r * h * if whole { 1.0 } else { 1.0 - 0.22 * t };
         let lean = unit(add(along, mul(side, -s * 0.85)));
         Link {
             at: add(at, add(mul(side, s * q * 0.3), mul(out, q * 0.1))),
@@ -902,7 +917,7 @@ fn braid(
         };
         link(scene, b.mats.mane, &one, fine);
     }
-    if !ring {
+    if !ring && lies != Lies::Laid {
         let end = along_line.at(long);
         let along = unit(sub(end, along_line.at((long - gap).max(0.0))));
         plait_end(scene, b, end, along, r);
@@ -1117,8 +1132,291 @@ fn hanging_plait(scene: &mut Scene, b: &Build, cut: &Hairdo, at: At, r: f64, mos
     );
 }
 
+/// The least a place at the height `y` and `z` to the front must be to the side of the middle to be out of the head.
+fn beside_head(b: &Build, y: f64, z: f64) -> f64 {
+    let (mut within, mut without) = (0.0, 0.6);
+    for _ in 0..20 {
+        let x = (within + without) / 2.0;
+        if outside(&b.skull, [x, y, z], 1.0) == [x, y, z] {
+            without = x;
+        } else {
+            within = x;
+        }
+    }
+    without
+}
+
+/// A plait before an ear that hangs beside the cheek, turns and goes back up behind itself to where it began, where a
+/// band holds both its ends.
+fn looped(scene: &mut Scene, b: &Build, cut: &Hairdo, at: At) {
+    let Own { long, thick, .. } = own(cut);
+    let h = b.k.m.h;
+    let d = at.lon.abs();
+    let s = if at.lon >= 0.0 { 1.0 } else { -1.0 };
+    // no lower than a little over the hairline, where there is hair to begin from
+    let at = At {
+        lat: at.lat.max(low(cut, d) + 4.0).min(40.0),
+        ..at
+    };
+    let grows = step(0.0, 5.0, inside(cut, d, at.lat));
+    if grows < 0.3 {
+        return;
+    }
+    let r = 0.052 * thick * grows;
+    let root = surface(b, cut, at);
+    let root = add(root, mul(normal(root), 0.6 * r));
+    // how far down it hangs: short by the ear at 0.3, to the collar at 1, and hardly further after
+    let drop = 0.75 * (1.0 - (-long / 0.6).exp());
+    // half the way between its two strands, before the ear
+    let apart = 1.45 * r;
+    let middle = 0.025 + r + apart;
+    const N: usize = 24;
+    let foot = root[1] - drop + apart;
+    let height = |i: usize| mix(root[1], foot, i as f64 / (N - 1) as f64);
+    // out of the head all the way down, and below the widest of it straight on
+    let mut reach: f64 = 0.0;
+    let out: Vec<f64> = (0..N)
+        .map(|i| {
+            let y = height(i);
+            let need = beside_head(b, y, middle).max(beside_head(b, y, middle - apart));
+            reach = reach.max(need + 0.85 * r);
+            reach
+        })
+        .collect();
+    let strand = |i: usize, way: f64| {
+        let y = height(i);
+        // the two begin as one at the root
+        let open = step(0.0, 0.6, (root[1] - y) / drop.max(1e-9));
+        let x = mix(root[0].abs(), out[i], step(0.0, 0.14, root[1] - y));
+        let z = mix(root[2], middle + way * apart, open);
+        [s * x, y, z]
+    };
+    let mut path: Vec<V3> = (0..N).map(|i| strand(i, 1.0)).collect();
+    let [down, up] = [path[N - 1], strand(N - 1, -1.0)];
+    for k in 1..8 {
+        let (sa, ca) = (PI * f64::from(k) / 8.0).sin_cos();
+        path.push([
+            mix(down[0], up[0], (1.0 - ca) / 2.0),
+            foot - apart * sa,
+            (down[2] + up[2]) / 2.0 + ca * (down[2] - up[2]) / 2.0,
+        ]);
+    }
+    path.extend((0..N).rev().map(|i| strand(i, -1.0)));
+    let links = [r * 0.95, 60.0];
+    braid(scene, b, &path, r, links, false, Lies::Laid, None);
+    let knot = free(b, strand(1, 0.0));
+    let along = sub(knot, free(b, strand(4, 0.0)));
+    let out = app(&b.k.f.head, [s, 0.0, 0.0]);
+    band(scene, b, knot, along, out, r * h * 1.15, r * h * 1.15);
+}
+
+/// One knot over an ear, and an end that hangs out of it where the hair is long enough to leave one.
+fn side_knot(scene: &mut Scene, b: &Build, cut: &Hairdo, at: At) {
+    let Own { long, thick, .. } = own(cut);
+    let h = b.k.m.h;
+    knot(scene, b, cut, at, 0.175);
+    let grown = step(0.3, 0.5, long);
+    if grown <= 0.0 {
+        return;
+    }
+    let size = 0.175 * thick.powf(0.75);
+    let r = 0.072 * thick * grown;
+    let s = if at.lon >= 0.0 { 1.0 } else { -1.0 };
+    let root = surface(b, cut, at);
+    let start = add(root, mul(normal(root), 0.9 * size));
+    // out of the foot of the knot, back of the ear and down beside the neck
+    let way = [
+        start,
+        [start[0] + s * 0.03, start[1] - 0.9 * size, start[2]],
+        [s * 0.49, -0.12, -0.02],
+        [s * 0.4, -0.42, 0.0],
+        [s * 0.34, -0.7, 0.06],
+        [s * 0.34, -1.4, 0.1],
+    ];
+    let hangs = grown * (0.25 + 0.75 * (long - 0.3));
+    for j in 0..3 {
+        let aside = f64::from(j) - 1.0;
+        let smooth = smooth_path(&way, 12);
+        let line = as_far(&smooth, hangs * (1.0 - 0.14 * aside.abs()));
+        let line = Along::new(&line).even(9);
+        let pts: Vec<V3> = line
+            .iter()
+            .enumerate()
+            .map(|(i, p)| {
+                let t = i as f64 / 8.0;
+                let p = add(*p, [0.0, 0.0, aside * r * (0.3 + 0.8 * t)]);
+                let p = if i == 0 {
+                    p
+                } else {
+                    outside(&b.skull, p, 1.04 + r)
+                };
+                free(b, mixv(start, p, grown))
+            })
+            .collect();
+        let pts = laid_on(b, &pts, r * h * 0.7);
+        let outs: Vec<V3> = line.iter().map(|p| app(&b.k.f.head, normal(*p))).collect();
+        let shape = Shape {
+            wide: r * h * (1.0 - 0.2 * aside.abs()),
+            head: h,
+            thick: 0.75,
+            blunt: 0.0,
+            merged: 0.15,
+            id: 90.0 + f64::from(j),
+            kind: 0.0,
+        };
+        clump(scene, "hair tail", b.mats.mane, &pts, &outs, shape);
+    }
+}
+
+/// A flat band round the head, level, across the top of the brow and round the back, on whatever hair is there or on
+/// the bare skin; wide enough, it is knotted behind and two short ends hang from the knot.
+fn headband(scene: &mut Scene, b: &Build, cut: &Hairdo) {
+    const N: usize = 48;
+    const MIDDLE: V3 = [0.0, 0.1, -0.032];
+    let h = b.k.m.h;
+    let wide = clamp(cut.band, Hairdo::BAND[0], Hairdo::BAND[1]);
+    // just under the hairline over the brow
+    let height = b.skull.on(0.0, clamp(cut.line[0], 34.0, 50.0) - 5.0)[1];
+    let level = |lon: f64| {
+        let (mut under, mut over) = (-30.0, 85.0);
+        for _ in 0..24 {
+            let lat = (under + over) / 2.0;
+            if b.skull.on(lon, lat)[1] < height {
+                under = lat;
+            } else {
+                over = lat;
+            }
+        }
+        (under + over) / 2.0
+    };
+    let parts: Vec<usize> = [
+        "scalp",
+        "hair",
+        "hair tail",
+        "hair plait",
+        "hair knot",
+        "tie",
+    ]
+    .iter()
+    .filter_map(|name| {
+        let name = format!("{}{name}", scene.prefix);
+        scene.parts.iter().position(|p| *p == name)
+    })
+    .collect();
+    let middle = free(b, MIDDLE);
+    // only what lies about that height can be under it
+    let up = app(&b.k.f.head, [0.0, 1.0, 0.0]);
+    let at_height = dot(sub(free(b, [0.0, height, 0.0]), middle), up);
+    let there: Vec<V3> = scene
+        .triangles
+        .iter()
+        .filter(|t| parts.contains(&usize::from(t.part)))
+        .flat_map(|t| {
+            t.of.map(|i| sub(scene.vertices[i as usize].place(), middle))
+        })
+        .filter(|v| (dot(*v, up) - at_height).abs() < (wide + 0.08) * h)
+        .collect();
+    let mut ways = Vec::with_capacity(N);
+    let mut need = Vec::with_capacity(N);
+    for i in 0..N {
+        let lon = 360.0 * i as f64 / N as f64 - 180.0;
+        let lat = level(lon);
+        let skin = b.skull.on(lon, lat);
+        let k = 1.0 + depth(cut, None, lon, lat).max(0.0);
+        let mass: V3 = std::array::from_fn(|a| MIDDLE[a] + (skin[a] - MIDDLE[a]) * k);
+        let to = sub(free(b, mass), middle);
+        let (ray, base) = (unit(to), len(to));
+        let near = (0.5 * wide + 0.012) * h;
+        let far = there.iter().fold(base, |most: f64, v| {
+            let along = dot(*v, ray);
+            let aside = dot(*v, *v) - along * along;
+            if along <= most || along > base + 0.035 * h || aside >= near * near {
+                most
+            } else {
+                along
+            }
+        });
+        ways.push(ray);
+        need.push(far);
+    }
+    let wrap = |i: usize, k: usize| (i + N + k - 2) % N;
+    let most: Vec<f64> = (0..N)
+        .map(|i| (1..4).map(|k| need[wrap(i, k)]).fold(0.0, f64::max))
+        .collect();
+    let line: Vec<V3> = (0..N)
+        .map(|i| {
+            let out = (1..4).map(|k| most[wrap(i, k)]).sum::<f64>() / 3.0;
+            add(middle, mul(ways[i], out + 0.007 * h))
+        })
+        .collect();
+    let frame = |i: usize| {
+        let along = unit(sub(line[(i + 1) % N], line[(i + N - 1) % N]));
+        let mut across = unit(cross(along, ways[i % N]));
+        if dot(across, up) < 0.0 {
+            across = mul(across, -1.0);
+        }
+        (across, unit(cross(across, along)))
+    };
+    let sheet = Sheet {
+        rows_at: Some((0..=N).map(|i| i as f64 / N as f64).collect()),
+        ..Sheet::new(0.0, 4.0)
+    };
+    let start = scene.surf("tie", b.mats.band, &sheet, |_, a, r, _| {
+        let (_, out) = frame(r % N);
+        let (across, _) = frame(r % N);
+        let (s, c) = a.sin_cos();
+        let flat = add(mul(across, c * 0.5 * wide * h), mul(out, s * 0.008 * h));
+        add(line[r % N], flat)
+    });
+    let cols = (scene.vertices.len() - start) / (N + 1);
+    for (i, vertex) in scene.vertices[start..].iter_mut().enumerate() {
+        let from = sub(vertex.place(), line[(i / cols) % N]);
+        if dot(vertex.slope.map(f64::from), from) < 0.0 {
+            vertex.slope = vertex.slope.map(|x| -x);
+        }
+    }
+    // the knot and its two ends, behind
+    let grown = step(0.03, 0.038, wide);
+    if grown <= 0.0 {
+        return;
+    }
+    let (across, out) = frame(0);
+    let size = 0.55 * wide * grown;
+    let knot = add(line[0], mul(out, 0.3 * size * h));
+    let side = unit(cross(across, out));
+    band(scene, b, knot, side, out, size * h, size * h * 0.9);
+    for aside in [-1.0, 1.0] {
+        let pts: Vec<V3> = [0.0, 0.35, 0.7, 1.0]
+            .iter()
+            .map(|t: &f64| {
+                let down = mul(across, -t * 2.6 * wide * h);
+                let spread = mul(side, aside * (0.15 + 0.6 * t) * wide * h);
+                let p = add(knot, add(down, spread));
+                add(p, mul(out, (0.3 + 0.5 * t) * size * h))
+            })
+            .collect();
+        let shape = Shape {
+            wide: 0.42 * wide * grown * h,
+            head: h,
+            thick: 0.25,
+            blunt: 0.9,
+            merged: 0.0,
+            id: 95.0 + aside,
+            kind: PLAIN,
+        };
+        clump(scene, "tie", b.mats.band, &pts, &[out; 4], shape);
+    }
+}
+
 /// Lays what a cut is tied into.
 pub(super) fn tie_up(scene: &mut Scene, b: &Build, cut: &Hairdo, _knot_mat: usize) {
+    tied(scene, b, cut);
+    if cut.band > 0.0 && !hats::colored(b.who.person.hat) {
+        headband(scene, b, cut);
+    }
+}
+
+fn tied(scene: &mut Scene, b: &Build, cut: &Hairdo) {
     let Own { at, thick, .. } = own(cut);
     let places = places(cut);
     match cut.tie {
@@ -1153,6 +1451,12 @@ pub(super) fn tie_up(scene: &mut Scene, b: &Build, cut: &Hairdo, _knot_mat: usiz
                 temple_plait(scene, b, cut, p);
             }
         }
+        Tie::Loops => {
+            for p in places {
+                looped(scene, b, cut, p);
+            }
+        }
+        Tie::SideKnot => side_knot(scene, b, cut, places[0]),
         Tie::Crown => {
             let lat = clamp(at, 25.0, 60.0);
             let path: Vec<V3> = (0..25)
