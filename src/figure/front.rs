@@ -4,10 +4,11 @@
 use super::build::Build;
 use super::cap::depth;
 use super::clump::{clump, Shape, BUNDLE, CAP, PLAIN, ROPE};
-use super::hair::{free, tied};
+use super::hair::{free, tied, Hairline};
 use super::hairdo::{Front, Hairdo, Run, Shave};
 use super::hats::{self, Covered};
 use super::math::{add, app, clamp, dot, len, mix, mixv, mul, noise, step, sub, unit, RAD, V3};
+use super::person::Hat;
 use super::scalp::{inside, low};
 use super::scene::{Scene, Sheet};
 use super::skull::outside;
@@ -18,13 +19,19 @@ pub(super) fn front(scene: &mut Scene, b: &Build, cut: &Hairdo, hat: &Covered) {
     if hat.hidden {
         return;
     }
-    let brow = Brow::new(cut);
+    let mut brow = Brow::new(cut);
+    // under a hat that sits on top, what hangs lower than its edge comes out from under it
+    brow.edge = hat.cover;
     // strands at the temples are there under any hat that leaves the temples free
     if cut.front == Front::Tendrils {
         return tendrils(scene, b, &brow, hat);
     }
-    // under a hat and on a head gone bald at the brow there is none, and hair on end has nothing lying on it
-    if hat.cover.is_some() || cut.gone >= 3.0 || cut.stand >= STANDING {
+    // coif, kerchief and helmet lie close round the face: nothing is laid over the brow under them
+    if closes(b) {
+        return;
+    }
+    // on a head gone bald at the brow there is none, and hair on end has nothing lying on it
+    if cut.gone >= 3.0 || cut.stand >= STANDING {
         return;
     }
     match cut.front {
@@ -33,9 +40,16 @@ pub(super) fn front(scene: &mut Scene, b: &Build, cut: &Hairdo, hat: &Covered) {
         Front::Curtains => curtains(scene, b, &brow),
         Front::Swept => swept(scene, b, &brow),
         Front::Wisps => wisps(scene, b, &brow),
+        // a hat presses it flat and hides it
+        Front::Quiff if hat.cover.is_some() => {}
         Front::Quiff => quiff(scene, b, &brow),
         Front::Lock => lock(scene, b, &brow),
     }
+}
+
+/// Whether the hat lies close round the head, its back behind the face.
+fn closes(b: &Build) -> bool {
+    matches!(b.who.person.hat, Hat::Coif | Hat::Kerchief | Hat::Helmet)
 }
 
 /// The measures of a cut as far as the brow needs them, all within what gives a sane head.
@@ -53,6 +67,8 @@ struct Brow<'a> {
     reach: f64,
     /// How long the hair is beside a short cut, 0 to 1.
     long: f64,
+    /// The latitude a hat on top of the head comes down to, by the longitude from the front.
+    edge: Option<Hairline>,
 }
 
 /// The height of the lowest a form may come over the eyes.
@@ -74,6 +90,7 @@ impl<'a> Brow<'a> {
             // hair that is half on end rises from the brow
             reach: step(0.01, 0.2, cut.top) * (1.0 - step(0.0, STANDING, cut.stand)),
             long: step(0.4, 1.1, cut.top.max(cut.sides)),
+            edge: None,
         }
     }
 
@@ -92,6 +109,29 @@ impl<'a> Brow<'a> {
             at -= 2.0;
         }
         at
+    }
+
+    /// Where a place of a lock or a form is under a hat, and how far off the skin: what lies above the edge is drawn
+    /// together just over it and sunk into the head, so that the rest comes out from under the hat; below the edge it
+    /// lies flat at first.
+    fn under_hat(&self, lon: f64, lat: f64, off: f64) -> (f64, f64) {
+        let Some(edge) = self.edge else {
+            return (lat, off);
+        };
+        let edge = edge(lon.abs()) - 1.0;
+        if lat > edge {
+            (lat.min(edge + 3.0), -0.012)
+        } else {
+            (
+                lat,
+                off.min(mix(0.01, off.max(0.01), step(1.0, 10.0, edge - lat))),
+            )
+        }
+    }
+
+    /// Whether anything that ends at a place is seen under the hat.
+    fn shows(&self, lon: f64, tip: f64) -> bool {
+        self.edge.is_none_or(|edge| tip < edge(lon.abs()) - 2.5)
     }
 
     /// How far the mass on the skull stands off it at a place, in head heights.
@@ -160,8 +200,30 @@ fn mass(
     id: f64,
     joins: bool,
     rope: Option<[f64; 2]>,
+    brow: &Brow,
     at: impl Fn(f64, f64) -> Spot,
 ) {
+    if !(0..cols).any(|c| {
+        let end = at(c as f64 / (cols - 1) as f64, 1.0);
+        brow.shows(end.lon, end.lat)
+    }) {
+        return;
+    }
+    let free = at;
+    let at = |u: f64, t: f64| {
+        let s = free(u, t);
+        let (lat, top) = brow.under_hat(s.lon, s.lat, s.top);
+        Spot {
+            lat,
+            top,
+            under: if brow.edge.is_some() {
+                s.under.min(top - 0.001)
+            } else {
+                s.under
+            },
+            ..s
+        }
+    };
     let rows = TOP + 1 + UNDER + 1;
     // the grid on the head first, so the strands can be counted along it
     let mut grid = vec![[0.0; 3]; rows * cols];
@@ -281,7 +343,7 @@ fn laid(
     at: impl Fn(f64, f64) -> Spot,
 ) {
     if brow.cut.ropes <= 0.0 {
-        return mass(scene, b, cols, flow, id, joins, None, at);
+        return mass(scene, b, cols, flow, id, joins, None, brow, at);
     }
     // of a form whose strands run from root to edge the ropes share its columns, of one that runs along them its rows
     let along = flow == Flow::Along;
@@ -307,7 +369,7 @@ fn laid(
         let first = (id * 8.0 + n).floor();
         let long = 1.0 - 0.12 * noise(n * 2.9 + id, 1.5);
         let rope = Some([first * wide, (first + 1.0) * wide]);
-        mass(scene, b, 5, Flow::Down, id, false, rope, |c, r| {
+        mass(scene, b, 5, Flow::Down, id, false, rope, brow, |c, r| {
             // the rows lie closer toward the end, so that it is round
             let r = (r * PI / 2.0).sin();
             let taper = (1.0 - r.powi(6)).max(0.0).sqrt().max(0.4);
@@ -362,15 +424,14 @@ fn fringe(scene: &mut Scene, b: &Build, brow: &Brow) {
         // at the temples the edge runs on down into the hair at the side
         let side = step(0.6, 1.0, x.abs());
         let cut = brow.at + step_of * (0.012 + 0.085 * brow.messy.min(1.0)) * brow.side + wave
-            - 0.014 * x * x
-            - 0.025 * side;
+            - 0.014 * x * x;
         // a curled one is taken up into its curls, which hang from its edge
         let cut = cut + 0.075 * step(0.3, 0.6, brow.curl) * (1.0 - side);
         // no higher than the hairline, no lower than the eyes, and no further than the hair is long
         let cut = cut.max(LOWEST - 0.008).min(y_of(line) - 0.012);
         let tip = mix(line, lat_of(cut), brow.reach);
         // its very corners go up into the hair at the side, so that no teeth of it stand out on the skin
-        let tip = mix(tip, line + 3.0, step(0.82, 1.0, x.abs()));
+        let tip = mix(tip, line + 3.0, step(0.68, 1.0, x.abs()));
         let lat = mix(root, tip, r);
         // toward its ends it thins to nothing and lies as the mass on the skull does
         let ends = 1.0 - step(0.45, 1.0, x.abs());
@@ -418,6 +479,9 @@ fn curled(scene: &mut Scene, b: &Build, brow: &Brow, half: f64, thick: f64) {
         } else {
             1.0
         } * brow.side;
+        if !brow.shows(lon, lat_of(low)) {
+            continue;
+        }
         let middle = lat_of(low + size);
         let off = brow.mass(b, lon, line + 8.0).max(0.014) + 0.45 * thick;
         const N: usize = 14;
@@ -438,7 +502,8 @@ fn curled(scene: &mut Scene, b: &Build, brow: &Brow, half: f64, thick: f64) {
                     0.004 + 0.008 * turn.sin() + 0.004 * (turn / 5.3),
                 )
             };
-            let at = over(b, lon + s * aside / 0.0072, lat, off + lift);
+            let (lat, off) = brow.under_hat(lon, lat, off + lift);
+            let at = over(b, lon + s * aside / 0.0072, lat, off);
             pts.push(put(b, at));
             outs.push(app(&head, outward(at)));
         }
@@ -466,7 +531,7 @@ fn forelock(scene: &mut Scene, b: &Build, brow: &Brow) {
     let end = clamp(lat_of(brow.at) + 3.0, 20.0, 44.0);
     let tip = mix(64.0, end, brow.reach);
     let thick = (0.06 + 0.12 * brow.lift + 0.015 * brow.curl) * brow.full;
-    mass(scene, b, 11, Flow::Down, 41.0, false, None, |c, r| {
+    mass(scene, b, 11, Flow::Down, 41.0, false, None, brow, |c, r| {
         let x = 2.0 * c - 1.0;
         // it narrows to its point
         let lon = x * 30.0 * (1.0 - 0.65 * r * r) + 6.0 * brow.side * r * r;
@@ -622,25 +687,36 @@ fn wisps(scene: &mut Scene, b: &Build, brow: &Brow) {
         let tip = mix(line - 3.0, lat_of(end), brow.reach);
         let own = wide * (0.75 + 0.5 * noise(k * 5.1, 12.5));
         let start = scene.vertices.len();
-        mass(scene, b, 5, Flow::Down, 51.0 + k, false, None, |c, r| {
-            let a = 2.0 * c - 1.0;
-            // the rows lie closer toward the end, so that it is round
-            let r = (r * PI / 2.0).sin();
-            // the corners of its end are taken back, so that it is round
-            let lat = mix(root, tip + 4.5 * a * a, 1.0 - (1.0 - r).powf(1.5));
-            let at = lon + lean * r.powf(1.3) + 4.0 * brow.curl * brow.side * (r * PI * 1.5).sin();
-            let taper = (1.0 - 0.45 * r) * (1.0 - r.powi(8)).max(0.0).sqrt().max(0.7);
-            let round = (1.0 - a * a * 0.8).sqrt();
-            let lies = brow.mass(b, at, root).max(0.014) - 0.004;
-            let skin = mix(lies, 0.012, step(0.0, 0.45, r));
-            let body = thick * round * step(0.0, 0.3, r) * (1.0 - 0.3 * r * r);
-            Spot {
-                lon: at + a * own * brow.full * taper,
-                lat,
-                top: skin + body,
-                under: 0.006,
-            }
-        });
+        mass(
+            scene,
+            b,
+            5,
+            Flow::Down,
+            51.0 + k,
+            false,
+            None,
+            brow,
+            |c, r| {
+                let a = 2.0 * c - 1.0;
+                // the rows lie closer toward the end, so that it is round
+                let r = (r * PI / 2.0).sin();
+                // the corners of its end are taken back, so that it is round
+                let lat = mix(root, tip + 4.5 * a * a, 1.0 - (1.0 - r).powf(1.5));
+                let at =
+                    lon + lean * r.powf(1.3) + 4.0 * brow.curl * brow.side * (r * PI * 1.5).sin();
+                let taper = (1.0 - 0.45 * r) * (1.0 - r.powi(8)).max(0.0).sqrt().max(0.7);
+                let round = (1.0 - a * a * 0.8).sqrt();
+                let lies = brow.mass(b, at, root).max(0.014) - 0.004;
+                let skin = mix(lies, 0.012, step(0.0, 0.45, r));
+                let body = thick * round * step(0.0, 0.3, r) * (1.0 - 0.3 * r * r);
+                Spot {
+                    lon: at + a * own * brow.full * taper,
+                    lat,
+                    top: skin + body,
+                    under: 0.006,
+                }
+            },
+        );
         // it lies in the band of light all the way, or so thin a thing is darker than the hair it grows from
         for vertex in &mut scene.vertices[start..] {
             vertex.on[1] = 0.2 + 0.12 * (vertex.on[1] - PLAIN as f32);
@@ -668,6 +744,11 @@ fn lock(scene: &mut Scene, b: &Build, brow: &Brow) {
             .min(y_of(line) - 0.19 * size)
             .max(LOWEST);
         let tip = lat_of(end);
+        if !brow.shows(lon, tip) {
+            continue;
+        }
+        // under a hat it cannot stand
+        let stands = if brow.edge.is_some() { 0.0 } else { stands };
         let mass = brow.mass(b, lon, root);
         // the tuft goes up and a little forward from its root, and its end falls over to a side
         let foot = over(
@@ -683,14 +764,11 @@ fn lock(scene: &mut Scene, b: &Build, brow: &Brow) {
         for i in 0..N {
             let t = i as f64 / (N - 1) as f64;
             let bend = 7.0 * brow.curl * s * (t * PI * 1.5).sin();
-            let lies = over(
-                b,
-                lon + turn * t * t + bend,
-                mix(root, tip, t),
-                mix((mass - 0.012).max(0.006), 0.016, step(0.0, 0.45, t))
-                    + 0.012 * (t * PI).sin()
-                    + 0.016 * brow.curl * step(0.7, 1.0, t),
-            );
+            let off = mix((mass - 0.012).max(0.006), 0.016, step(0.0, 0.45, t))
+                + 0.012 * (t * PI).sin()
+                + 0.016 * brow.curl * step(0.7, 1.0, t);
+            let (lat, off) = brow.under_hat(lon, mix(root, tip, t), off);
+            let lies = over(b, lon + turn * t * t + bend, lat, off);
             let up = mixv(mixv(foot, knee, t), mixv(knee, top, t), t);
             let p = mixv(lies, up, stands);
             pts.push(put(b, p));
@@ -722,20 +800,23 @@ fn tendrils(scene: &mut Scene, b: &Build, brow: &Brow, hat: &Covered) {
     let long = 1.0 - clamp(cut.brow / Hairdo::BROW[1], 0.0, 1.0);
     let ropes = clamp(cut.ropes, 0.0, 1.0);
     let strands = ROPE * clamp(cut.lock, 0.02, 0.09) / 0.05;
-    let wide = (0.012 + 0.25 * clamp(cut.lock, 0.02, 0.09)).max(ropes * 0.3 * strands * BUNDLE);
+    // under a hat that closes round the face they are slighter
+    let slim = if closes(b) { 0.36 } else { 1.0 };
+    let wide =
+        (slim * (0.024 + 0.5 * clamp(cut.lock, 0.02, 0.09))).max(ropes * 0.3 * strands * BUNDLE);
     let head = b.k.f.head;
     for s in [-1.0, 1.0] {
         let lon = s * TEMPLE;
         let line = brow.hairline(lon);
-        // none where no hair grows, or where a hat sits down over the temple
-        if inside(cut, TEMPLE, line + 6.0) <= 0.0
-            || hat.cover.is_some_and(|c| c(TEMPLE) <= line + 2.0)
-        {
+        // none where no hair grows, or where a hat lies over the place before the ear
+        let edge = hat.cover.map_or(90.0, |c| c(TEMPLE) - 1.0);
+        if inside(cut, TEMPLE, line + 6.0) <= 0.0 || edge < 0.0 {
             continue;
         }
-        let curl = brow.curl;
+        // (there a spiral has no room either)
+        let curl = if closes(b) { 0.0 } else { brow.curl };
         let wave = clamp(cut.wave, 0.0, 0.1);
-        let from = y_of(line + 4.0);
+        let from = y_of((line + 4.0).min(edge));
         let end = mix(-0.14, -0.56, long) * (1.0 + 0.07 * s * brow.side);
         let end = end.min(from - 0.14);
         let fall = from - end;
@@ -748,7 +829,8 @@ fn tendrils(scene: &mut Scene, b: &Build, brow: &Brow, hat: &Covered) {
             let y = mix(from, end, t);
             // it starts inside the hair above the line, so that no root of it shows
             let (lat, off) = if n == 0 {
-                (line + 12.0, brow.mass(b, lon, line + 12.0) - 0.014)
+                let lat = (line + 12.0).min(edge + 2.0);
+                (lat, (brow.mass(b, lon, lat) - 0.014).min(0.008))
             } else {
                 let on = lat_of(y.max(CHEEK));
                 let held = brow.mass(b, lon, on).max(0.0) * 0.6;
@@ -782,7 +864,7 @@ fn tendrils(scene: &mut Scene, b: &Build, brow: &Brow, hat: &Covered) {
             wide: wide * h,
             head: h,
             thick: mix(0.6, 0.85, ropes),
-            blunt: 0.15,
+            blunt: 0.22,
             merged: 0.5,
             id,
             kind: PLAIN,
