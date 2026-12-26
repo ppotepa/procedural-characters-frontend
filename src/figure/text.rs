@@ -284,6 +284,7 @@ fn read_whiskers(to: &mut Whiskers, name: &str, v: &Json) -> bool {
         "join" => set(&mut to.join, within(Whiskers::SHARE)),
         "grey" => set(&mut to.grey, within(Whiskers::GREY)),
         "flare" => set(&mut to.flare, within(Whiskers::SHARE)),
+        "curl" => set(&mut to.curl, within(Whiskers::SHARE)),
         "outline" => set(&mut to.outline, word.and_then(Outline::named)),
         "shade" => set(&mut to.shade, within(Whiskers::SHARE)),
         "plaits" => set(
@@ -571,6 +572,7 @@ fn whiskers_of(w: &Whiskers) -> Json {
         ("join", Json::Number(w.join)),
         ("grey", Json::Number(w.grey)),
         ("flare", Json::Number(w.flare)),
+        ("curl", Json::Number(w.curl)),
         ("outline", word(w.outline.word())),
         ("shade", Json::Number(w.shade)),
         ("plaits", Json::Number(f64::from(w.plaits))),

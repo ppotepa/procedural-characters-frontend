@@ -136,7 +136,8 @@ fn whiskers_row(whiskers: &Whiskers) -> Vec<String> {
         shade,
         plaits,
         grey,
-        flare
+        flare,
+        curl
     )
 }
 

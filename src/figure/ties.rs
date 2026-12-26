@@ -3,10 +3,9 @@
 use super::build::Build;
 use super::cap::depth;
 use super::cloth::smooth_path;
-use super::clump::{clump, Shape, BUNDLE, PLAIN};
+use super::clump::{clump, Shape, BUNDLE, PLAIN, ROPE};
 use super::hair::{free, place};
 use super::hairdo::{Hairdo, Tie};
-use super::lying::Fall;
 use super::math::{add, app, clamp, cross, dot, len, mix, mixv, mul, step, sub, unit, RAD, V3};
 use super::person::Carry;
 use super::scalp::{inside, low};
@@ -72,7 +71,7 @@ fn places(cut: &Hairdo) -> Vec<At> {
     let one = |lon: f64, lat: f64| vec![At { lon, lat }];
     let two = |lon: f64, lat: f64| vec![At { lon, lat }, At { lon: -lon, lat }];
     match cut.tie {
-        Tie::Tail | Tie::Bun => one(180.0, at),
+        Tie::Tail | Tie::BoundTail | Tie::Bun => one(180.0, at),
         Tie::HalfTail | Tie::HalfBun => one(180.0, at.max(10.0)),
         Tie::Plait => one(180.0, at),
         Tie::Tails => two(mix(132.0, 104.0, up), at),
@@ -105,7 +104,7 @@ pub(super) fn high(cut: &Hairdo) -> bool {
     let at = own(cut).at;
     match cut.tie {
         Tie::Crown | Tie::HalfBun => true,
-        Tie::Tail | Tie::Tails | Tie::HalfTail => at >= 30.0,
+        Tie::Tail | Tie::BoundTail | Tie::Tails | Tie::HalfTail => at >= 30.0,
         Tie::SideTail => at >= SIDE_UNDER,
         Tie::Bun | Tie::Buns => at >= 20.0,
         Tie::Plait | Tie::Plaits => at >= 30.0,
@@ -293,8 +292,35 @@ fn outs_of(way: &[V3], n: V3) -> Vec<V3> {
         .collect()
 }
 
+/// Hair twisted into ropes, as it shows on what is tied: how far it is twisted, how wide the paint draws a rope in
+/// units of `u`, and how many go round a tail of the usual thickness (13 at locks of 0.05, 9 at 0.07).
+#[derive(Clone, Copy)]
+struct Ropes {
+    far: f64,
+    wide: f64,
+    round: f64,
+}
+
+fn ropes(cut: &Hairdo) -> Ropes {
+    let lock = clamp(cut.lock, 0.02, 0.09);
+    Ropes {
+        far: clamp(cut.ropes, 0.0, 1.0),
+        wide: ROPE * lock / 0.05,
+        round: clamp((0.65 / lock).round(), 7.0, 16.0),
+    }
+}
+
 /// The body of a tail: a full round mass along its way, narrower where it is tied, with a short taper to a closed end.
-fn body(scene: &mut Scene, b: &Build, path: &[V3], ways: &[V3], [wide, root]: [f64; 2], id: f64) {
+/// Of ropes it is a bunch of them, each standing a little out.
+fn body(
+    scene: &mut Scene,
+    b: &Build,
+    path: &[V3],
+    ways: &[V3],
+    [wide, root]: [f64; 2],
+    id: f64,
+    twist: Ropes,
+) {
     let rows = path.len();
     let h = b.k.m.h;
     let frame = |r: usize| {
@@ -306,18 +332,29 @@ fn body(scene: &mut Scene, b: &Build, path: &[V3], ways: &[V3], [wide, root]: [f
         if v > 0.999 {
             0.0
         } else {
-            wide * mix(root, 1.0, step(0.0, 0.3, v)) * (1.0 - 0.38 * step(0.7, 1.0, v))
+            let full = 1.0 - 0.38 * step(0.7, 1.0, v);
+            let bunch = 1.0 - 0.35 * twist.far * step(0.65, 0.95, v);
+            wide * mix(root, 1.0, step(0.0, 0.3, v)) * full * bunch
         }
     };
     let sheet = Sheet {
         rows_at: Some((0..rows).map(|r| r as f64 / (rows - 1) as f64).collect()),
-        ..Sheet::new(0.0, 9.0)
+        ..Sheet::new(
+            0.0,
+            if twist.far > 0.0 {
+                3.0 * twist.round
+            } else {
+                9.0
+            },
+        )
     };
     let start = scene.surf("hair tail", b.mats.mane, &sheet, |v, a, r, _| {
         let [side, out] = frame(r);
         let (s, c) = a.sin_cos();
         // two soft folds along it, so that it is no smooth pipe
-        let k = width(v) * (1.0 + 0.09 * (3.0 * a + 4.0 * v).sin());
+        let fold = 0.09 * (3.0 * a + 4.0 * v).sin();
+        let rope = 0.11 * (twist.round * (a + PI) - PI).cos();
+        let k = width(v) * (1.0 + mix(fold, rope, twist.far));
         add(path[r], add(mul(side, s * k), mul(out, c * k * 0.82)))
     });
     let across = TAU * wide / (BUNDLE * h);
@@ -332,22 +369,22 @@ fn body(scene: &mut Scene, b: &Build, path: &[V3], ways: &[V3], [wide, root]: [f
         }
         // it takes some of the light as one with the head it hangs from
         vertex.slope = unit(mixv(slope, out, 0.25)).map(|x| x as f32);
-        let u = id * 64.0 + c as f64 / (cols - 1) as f64 * across;
+        let share = c as f64 / (cols - 1) as f64;
+        let u = if twist.far > 0.0 {
+            // whole ropes go round it
+            twist.wide * (id + share * twist.round)
+        } else {
+            id * 64.0 + share * across
+        };
         vertex.on = [u as f32, (r as f64 / (rows - 1) as f64) as f32];
     }
 }
 
-/// A tail of hair: one full body from where it is tied, which parts into two points at its end.
-fn tail(scene: &mut Scene, b: &Build, cut: &Hairdo, at: At, over: bool, seed: f64) {
-    let Own {
-        long, thick, side, ..
-    } = own(cut);
+/// The way of a tail from where it is tied, in the scene, as long as anything hangs: its points and which way is
+/// outward at each. `r`: half its thickness, in head heights.
+fn tail_way(b: &Build, cut: &Hairdo, at: At, r: f64, over: bool) -> [Vec<V3>; 2] {
     let h = b.k.m.h;
-    let long = long * loaded(b);
-    // a short tail is no thick brush
-    let r = 0.104 * thick * mix(0.7, 1.0, step(0.1, 0.7, long)) * loaded(b);
     let front = to_front(cut);
-    let top = if front { 0.0 } else { step(45.0, 70.0, at.lat) };
     let (way, n) = if front {
         (front_way(b, cut, at, r), normal(surface(b, cut, at)))
     } else {
@@ -356,16 +393,52 @@ fn tail(scene: &mut Scene, b: &Build, cut: &Hairdo, at: At, over: bool, seed: f6
     let outs = outs_of(&way, n);
     let pts: Vec<V3> = way.iter().map(|p| squared(b, free(b, *p), p[1])).collect();
     let outs: Vec<V3> = outs.iter().map(|u| app(&b.k.f.head, *u)).collect();
-    let fall = Fall {
-        gap: r * h * 0.95 + 0.006,
-        part: 0.0,
-    };
-    let [path, ways] = if front {
-        let pressed = pts.iter().map(|p| b.lying.press(*p, fall.gap)).collect();
-        [pressed, outs]
+    [laid_on(b, &pts, r * h * 0.95 + 0.006), outs]
+}
+
+/// A way laid out of the clothes. What one point must give way, its neighbours give too, a little less the further
+/// they are: so no single point jumps out when a measure changes by little.
+fn laid_on(b: &Build, way: &[V3], gap: f64) -> Vec<V3> {
+    const NEAR: usize = 3;
+    let last = way.len() - 1;
+    let need: Vec<V3> = way
+        .iter()
+        .map(|p| sub(b.lying.press(*p, gap), *p))
+        .collect();
+    let around = |i: usize, n: usize| i.saturating_sub(n)..=(i + n).min(last);
+    let most: Vec<f64> = (0..=last)
+        .map(|i| around(i, NEAR).map(|k| len(need[k])).fold(0.0, f64::max))
+        .collect();
+    (0..=last)
+        .map(|i| {
+            let toward = around(i, 2 * NEAR).fold([0.0; 3], |sum, k| add(sum, need[k]));
+            if len(toward) < 1e-9 {
+                return way[i];
+            }
+            let span = around(i, NEAR);
+            let many = span.clone().count() as f64;
+            let out = span.map(|k| most[k]).sum::<f64>() / many;
+            add(way[i], mul(unit(toward), out))
+        })
+        .collect()
+}
+
+/// A tail of hair: one full body from where it is tied, which parts into two points at its end, or into its ropes.
+fn tail(scene: &mut Scene, b: &Build, cut: &Hairdo, at: At, over: bool, seed: f64) {
+    let Own {
+        long, thick, side, ..
+    } = own(cut);
+    let h = b.k.m.h;
+    let long = long * loaded(b);
+    // a short tail is no thick brush
+    let r = 0.104 * thick * mix(0.7, 1.0, step(0.1, 0.7, long)) * loaded(b);
+    let top = if to_front(cut) {
+        0.0
     } else {
-        b.lying.hang(&pts, &outs, fall)
+        step(45.0, 70.0, at.lat)
     };
+    let twist = ropes(cut);
+    let [path, ways] = tail_way(b, cut, at, r, over);
     let count = 16;
     // evening the way out may not cut into a shoulder
     let along = Along::new(&path);
@@ -379,9 +452,17 @@ fn tail(scene: &mut Scene, b: &Build, cut: &Hairdo, at: At, over: bool, seed: f6
     let ways = outward;
     // on top of the head it is drawn in tighter by its band
     let narrow = mix(0.76, 0.55, top);
-    body(scene, b, &path, &ways, [r * h, narrow], seed);
+    body(scene, b, &path, &ways, [r * h, narrow], seed, twist);
+    if twist.far > 0.0 {
+        rope_ends(scene, b, &path, &ways, r * h, seed, twist);
+    }
     // the end parts: two points that begin inside it and go a little aside
-    for (j, aside) in [-1.0, 1.0].into_iter().enumerate() {
+    let points = if twist.far < 1.0 {
+        [-1.0, 1.0]
+    } else {
+        [0.0; 2]
+    };
+    for (j, aside) in points.into_iter().enumerate().filter(|_| twist.far < 1.0) {
         let from = 10;
         let lock: Vec<V3> = (from..count)
             .map(|k| {
@@ -397,7 +478,7 @@ fn tail(scene: &mut Scene, b: &Build, cut: &Hairdo, at: At, over: bool, seed: f6
             })
             .collect();
         let shape = Shape {
-            wide: r * h * 0.5,
+            wide: r * h * 0.5 * (1.0 - twist.far),
             head: h,
             thick: 0.7,
             blunt: 0.0,
@@ -424,6 +505,171 @@ fn tail(scene: &mut Scene, b: &Build, cut: &Hairdo, at: At, over: bool, seed: f6
     );
 }
 
+/// The ends of a tail of ropes: each goes its own way out of the bunch and as far as it grew.
+fn rope_ends(
+    scene: &mut Scene,
+    b: &Build,
+    path: &[V3],
+    ways: &[V3],
+    wide: f64,
+    seed: f64,
+    twist: Ropes,
+) {
+    const ENDS: usize = 7;
+    let count = path.len();
+    let from = count * 2 / 3;
+    for j in 0..ENDS {
+        let (s, c) = (TAU * (j as f64 + 0.3) / ENDS as f64).sin_cos();
+        // the one hangs further than the next
+        let more = [0.55, 0.1, 0.8, 0.3, 0.65, 0.0, 0.4][j];
+        let pts: Vec<V3> = (from..count)
+            .map(|k| {
+                let along = unit(sub(path[(k + 1).min(count - 1)], path[k - 1]));
+                let side = unit(cross(along, ways[k]));
+                let out = cross(side, along);
+                let t = (k - from) as f64 / (count - 1 - from) as f64;
+                let aside = add(mul(side, s), mul(out, c * 0.82));
+                let p = add(path[k], mul(aside, wide * (0.35 + 0.65 * t)));
+                add(p, mul(along, t * t * wide * more * 1.5))
+            })
+            .collect();
+        let shape = Shape {
+            wide: wide * 0.25 * twist.far,
+            head: b.k.m.h,
+            thick: 0.85,
+            blunt: 0.45,
+            merged: 0.0,
+            id: seed + 4.0 + j as f64,
+            kind: 0.0,
+        };
+        clump(scene, "hair tail", b.mats.mane, &pts, &ways[from..], shape);
+    }
+}
+
+/// A tail bound along its length: the band goes round it in slanting turns from its root down three quarters of it,
+/// the hair bulges between two turns and under the last one spreads in a short tuft.
+fn bound_tail(scene: &mut Scene, b: &Build, cut: &Hairdo, at: At) {
+    /// How far along the tail one turn of the band is from the next, and half the width of the band, in head heights.
+    const PITCH: f64 = 0.15;
+    const BAND: f64 = 0.026;
+    let Own { long, thick, .. } = own(cut);
+    let h = b.k.m.h;
+    let long = long * loaded(b);
+    let r = 0.074 * thick * mix(0.75, 1.0, step(0.1, 0.7, long)) * loaded(b);
+    let [path, ways] = tail_way(b, cut, at, r, false);
+    let along = Along::new(&path);
+    let hangs = (long * h).min(along.long());
+    let bound = 0.75 * hangs;
+    let place = |s: f64| {
+        b.lying
+            .press(along.at(clamp(s, 0.0, along.long())), r * h * 0.85)
+    };
+    // the middle at a length from the root, and across it to the side and outward
+    let frame = |s: f64| {
+        let d = 0.04 * h;
+        let ahead = unit(sub(place(s + d), place((s - d).max(0.0))));
+        let side = unit(cross(ahead, unit(along.of(&ways, s))));
+        (place(s), side, unit(cross(side, ahead)))
+    };
+    let radius = |s: f64| {
+        let narrow = mix(0.72, 1.0, step(0.0, 0.2 * h, s));
+        r * h * narrow * (1.0 - 0.28 * step(0.3, 1.0, s / bound.max(1e-9)))
+    };
+    // how far round a turn a place lies: 0 under the band
+    let phase = |s: f64, a: f64| TAU * s / (PITCH * h) - a;
+    let around = |s: f64, a: f64, k: f64| {
+        let (middle, side, out) = frame(s);
+        let (sa, ca) = a.sin_cos();
+        add(middle, add(mul(side, sa * k), mul(out, ca * k * 0.85)))
+    };
+    let twist = ropes(cut);
+    // the hair, to a little under the last turn
+    let end = bound + 0.03 * h;
+    let rows = 4 + (end / (PITCH * h) * 6.0).ceil() as usize;
+    let sheet = Sheet {
+        rows_at: Some((0..rows).map(|i| i as f64 / (rows - 1) as f64).collect()),
+        ..Sheet::new(0.0, 12.0)
+    };
+    let start = scene.surf("hair tail", b.mats.mane, &sheet, |v, a, _, _| {
+        let s = v * end;
+        let bulge = (0.5 * phase(s, a)).sin().powi(2);
+        let k = if v > 0.999 { 0.0 } else { radius(s) };
+        around(s, a, k * (0.86 + 0.24 * bulge))
+    });
+    let cols = (scene.vertices.len() - start) / rows;
+    let across = if twist.far > 0.0 {
+        twist.wide * twist.round
+    } else {
+        TAU * r / BUNDLE
+    };
+    for (i, vertex) in scene.vertices[start..].iter_mut().enumerate() {
+        let (row, c) = (i / cols, i % cols);
+        let (middle, ..) = frame(end * row as f64 / (rows - 1) as f64);
+        if dot(vertex.slope.map(f64::from), sub(vertex.place(), middle)) < 0.0 {
+            vertex.slope = vertex.slope.map(|x| -x);
+        }
+        let u = 40.0 * twist.wide + c as f64 / (cols - 1) as f64 * across;
+        vertex.on = [u as f32, (row as f64 / (rows - 1) as f64) as f32];
+    }
+    // the band: one strip wound down it, which grows as the tail does
+    let turns = bound / (PITCH * h);
+    let steps = (turns * 14.0).ceil().max(4.0) as usize;
+    let sheet = Sheet {
+        rows_at: Some((0..=steps).map(|i| i as f64 / steps as f64).collect()),
+        ..Sheet::new(0.0, 4.0)
+    };
+    let wound = |v: f64| (v * bound, TAU * v * turns);
+    let start = scene.surf("tie", b.mats.band, &sheet, |v, a, _, _| {
+        let (s, angle) = wound(v);
+        let w = a / PI;
+        let s = (s + w * BAND * h).max(0.0);
+        around(s, angle, radius(s) * (0.93 + 0.1 * (1.0 - w * w)))
+    });
+    let cols = (scene.vertices.len() - start) / (steps + 1);
+    for (i, vertex) in scene.vertices[start..].iter_mut().enumerate() {
+        let (middle, ..) = frame(wound((i / cols) as f64 / steps as f64).0);
+        if dot(vertex.slope.map(f64::from), sub(vertex.place(), middle)) < 0.0 {
+            vertex.slope = vertex.slope.map(|x| -x);
+        }
+    }
+    // a whole turn closes it above and below
+    for s in [0.05 * h, bound] {
+        let (middle, _, out) = frame(s);
+        let ahead = sub(place(s + 0.04 * h), place((s - 0.04 * h).max(0.0)));
+        let k = radius(s) * 0.98;
+        band(scene, b, middle, ahead, out, k, k * 0.85);
+    }
+    // the tuft
+    let many = if twist.far > 0.5 { 7 } else { 5 };
+    for j in 0..many {
+        let angle = TAU * j as f64 / many as f64;
+        let more = [1.0, 0.82, 0.94, 0.75, 0.9, 0.8, 0.88][j];
+        let pts: Vec<V3> = (0..5)
+            .map(|i| {
+                let t = i as f64 / 4.0;
+                let s = bound + (hangs - bound) * t * more;
+                around(s, angle, radius(bound) * (0.45 + 0.75 * t.sqrt()))
+            })
+            .collect();
+        let outs: Vec<V3> = (0..5)
+            .map(|_| {
+                let (middle, ..) = frame(bound);
+                unit(sub(around(bound, angle, r * h), middle))
+            })
+            .collect();
+        let shape = Shape {
+            wide: r * h * mix(0.62, 0.4, twist.far),
+            head: h,
+            thick: 0.75,
+            blunt: 0.35 * twist.far,
+            merged: 0.2,
+            id: 60.0 + j as f64,
+            kind: 0.0,
+        };
+        clump(scene, "hair tail", b.mats.mane, &pts, &outs, shape);
+    }
+}
+
 /// A knot of hair: a full round mass with the hair wound round it from its crown, sunk into the mass on the head.
 fn knot(scene: &mut Scene, b: &Build, cut: &Hairdo, at: At, size: f64) {
     let Own { thick, side, .. } = own(cut);
@@ -436,17 +682,25 @@ fn knot(scene: &mut Scene, b: &Build, cut: &Hairdo, at: At, size: f64) {
     let e1 = mul(e1, side);
     let e2 = cross(n, e1);
     let rows = 11.0;
-    let cols = 26.0;
+    let cols = if ropes(cut).far > 0.0 { 40.0 } else { 26.0 };
     let sheet = Sheet {
         v: [0.0, 0.78],
         ..Sheet::new(rows, cols)
     };
     // two coils that go round the knot from its crown to its foot
     let coil = |v: f64, a: f64| 2.0 * side * a - v * 13.0;
+    // of ropes it is wound of more of them, narrower, with deeper creases between
+    let twist = ropes(cut);
+    let wound = |v: f64, a: f64| 5.0 * side * a - v * 17.0;
+    let groove = |turn: f64| (0.5 + 0.5 * turn.cos()).powi(3);
     let start = scene.surf("hair knot", b.mats.mane, &sheet, |v, a, _, _| {
         let (s, c) = (v * PI).sin_cos();
-        let groove = (0.5 + 0.5 * coil(v, a).cos()).powi(3);
-        let k = r * (1.04 - 0.17 * groove * step(0.02, 0.2, v));
+        let deep = mix(
+            0.17 * groove(coil(v, a)),
+            0.24 * groove(wound(v, a)),
+            twist.far,
+        );
+        let k = r * (1.04 - deep * step(0.02, 0.2, v));
         let (sa, ca) = a.sin_cos();
         let p = add(
             middle,
@@ -464,6 +718,11 @@ fn knot(scene: &mut Scene, b: &Build, cut: &Hairdo, at: At, size: f64) {
         let phase = coil(v, a * RAD);
         // across the coil the strands are counted; along it the share of the way round
         let u = phase * r / BUNDLE / 4.0 + 7.0;
+        let u = if twist.far > 0.0 {
+            twist.wide * (wound(v, a * RAD) / TAU + 0.5)
+        } else {
+            u
+        };
         vertex.on = [u as f32, (PLAIN + (a + 180.0) / 360.0) as f32];
     }
     let base = free(b, add(root, mul(n, r * 0.12)));
@@ -573,26 +832,15 @@ fn braid(
                 }
             })
             .collect();
-        let outs: Vec<V3> = mid.iter().map(|p| app(&head, normal(*p))).collect();
-        let fall = Fall {
-            gap: r * h * 0.85 + 0.006,
-            part: 0.0,
-        };
-        let laid = if matches!(lies, Lies::Front | Lies::Over) {
-            pts.iter().map(|p| b.lying.press(*p, fall.gap)).collect()
-        } else {
-            let [laid, _] = b.lying.hang(&pts, &outs, fall);
-            laid
-        };
-        let laid = Along::new(&laid)
-            .even(N)
-            .into_iter()
-            .map(|p| b.lying.press(p, r * h * 0.8))
-            .collect();
-        if lies == Lies::Over {
-            over_hair(scene, b, laid, r * h)
-        } else {
-            laid
+        // finer than the links, so that the way is smooth where it is pushed out
+        let pts = Along::new(&pts).even(N);
+        let laid = Along::new(&laid_on(b, &pts, r * h * 0.85 + 0.006)).even(N);
+        let laid = laid_on(b, &laid, r * h * 0.8);
+        match lies {
+            Lies::Over => clear_of(scene, b, laid, r * h, "hair"),
+            // the neck is no clothes: a way to the front keeps off it by itself
+            Lies::Front => clear_of(scene, b, laid, r * h, "neck"),
+            _ => laid,
         }
     };
     let outward: Vec<V3> = mid.iter().map(|p| app(&head, normal(*p))).collect();
@@ -661,15 +909,15 @@ fn braid(
     }
 }
 
-/// Brings a way out from the body until it lies on the loose hair that is there, so that what follows it is not lost
-/// in it. `r`: half the width of what is laid on it. The root stays where it is.
-fn over_hair(scene: &Scene, b: &Build, way: Vec<V3>, r: f64) -> Vec<V3> {
+/// Brings a way out from the body until it lies on what is there of a part (the loose hair, the neck), so that what
+/// follows it is not lost in it. `r`: half the width of what is laid on it. The root stays where it is.
+fn clear_of(scene: &Scene, b: &Build, way: Vec<V3>, r: f64, part: &str) -> Vec<V3> {
     let h = b.k.m.h;
-    let name = format!("{}hair", scene.prefix);
+    let name = format!("{}{part}", scene.prefix);
     let Some(part) = scene.parts.iter().position(|p| *p == name) else {
         return way;
     };
-    let hair: Vec<V3> = scene
+    let there: Vec<V3> = scene
         .triangles
         .iter()
         .filter(|t| usize::from(t.part) == part)
@@ -684,7 +932,7 @@ fn over_hair(scene: &Scene, b: &Build, way: Vec<V3>, r: f64) -> Vec<V3> {
         .iter()
         .zip(&outward)
         .map(|(p, out)| {
-            hair.iter().fold(0.0, |most: f64, v| {
+            there.iter().fold(0.0, |most: f64, v| {
                 let q = sub(*v, *p);
                 let along = dot(q, *out);
                 let aside = dot(q, q) - along * along;
@@ -836,7 +1084,8 @@ fn front_way(b: &Build, cut: &Hairdo, at: At, r: f64) -> Vec<V3> {
             if i == 0 {
                 p
             } else {
-                outside(&b.skull, p, 1.06 + r)
+                let neck = step(-0.2, -0.4, p[1]) * step(-0.9, -0.65, p[1]);
+                outside(&b.skull, p, 1.06 + r * (1.0 + 3.0 * neck))
             }
         })
         .collect();
@@ -885,6 +1134,7 @@ pub(super) fn tie_up(scene: &mut Scene, b: &Build, cut: &Hairdo, _knot_mat: usiz
             }
         }
         Tie::HalfTail => tail(scene, b, cut, places[0], true, 40.0),
+        Tie::BoundTail => bound_tail(scene, b, cut, places[0]),
         Tie::Bun => knot(scene, b, cut, places[0], 0.165),
         Tie::Buns => {
             for p in places {

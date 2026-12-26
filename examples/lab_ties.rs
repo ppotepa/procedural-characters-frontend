@@ -108,6 +108,26 @@ fn rows(sheet: &str) -> Vec<Hairdo> {
             lift: 0.14,
             ..tied(Tie::Bun, 80.0)
         }],
+        "bound" => [
+            (1.0, -16.0, 1.0),
+            (1.7, -16.0, 1.2),
+            (0.2, 6.0, 0.6),
+            (2.0, 40.0, 1.6),
+        ]
+        .iter()
+        .map(|&(tail, at, thick)| Hairdo {
+            tail,
+            thick,
+            ..tied(Tie::BoundTail, at)
+        })
+        .collect(),
+        "low" => [-20.0, -5.0, 10.0, 24.0, 25.0, 35.0]
+            .iter()
+            .map(|&at| Hairdo {
+                tie_at: at,
+                ..Cut::LowTwinBraids.hairdo()
+            })
+            .collect(),
         "temple" => [(0.7, 6.0), (2.0, 30.0)]
             .iter()
             .map(|&(tail, at)| Hairdo {
@@ -224,6 +244,8 @@ fn sweep(style: &Style, only: Option<&str>) {
         ("SidePlait", row(Tie::SidePlait, 15.0, Cut::SideBraid)),
         ("Crown", row(Tie::Crown, 44.0, Cut::Crown)),
         ("TemplePlaits", row(Tie::TemplePlaits, 8.0, Cut::HalfUp)),
+        ("BoundTail", row(Tie::BoundTail, -10.0, Cut::LowTail)),
+        ("RopeTail", row(Tie::Tail, 10.0, Cut::RowBraidsTail)),
     ];
     let mut jobs = Vec::new();
     for (kind, hair) in kinds {

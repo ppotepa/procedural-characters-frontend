@@ -309,6 +309,7 @@ fn measures_of_hair_and_beard_come_back_from_text() {
         join: 0.25,
         grey: 0.4,
         flare: 0.3,
+        curl: 0.4,
         plaits: 2,
         ..Whiskers::NONE
     };

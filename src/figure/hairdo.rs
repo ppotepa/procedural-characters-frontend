@@ -63,6 +63,8 @@ words!(
         Crown "crown",
         /// Two thin plaits that hang from the temples before the ears; the rest of the hair is worn loose.
         TemplePlaits "templePlaits",
+        /// A tail at the nape, bound round with a band from its root down most of its length.
+        BoundTail "boundTail",
     }
 );
 words!(
@@ -360,6 +362,9 @@ pub struct Whiskers {
     /// How far sideburns widen toward their lower end, 0 to 1: at 0 a strip of one width, at 1 about three times as
     /// wide at the jaw as before the ear.
     pub flare: f64,
+    /// How curly the beard is, 0 to 1: at 0 its strands are straight, at 1 it is tight curls, rounder and
+    /// shorter for the same length, its edge in lobes.
+    pub curl: f64,
     /// How dark the shade of stubble is where the face is not shaven clean, 0 to 1.
     pub shade: f64,
     /// How many plaits its end is in.
@@ -393,6 +398,7 @@ impl Whiskers {
         outline: Outline::Round,
         grey: 0.0,
         flare: 0.0,
+        curl: 0.0,
         shade: 0.0,
         plaits: 0,
     };
@@ -431,6 +437,7 @@ impl Whiskers {
             join: m(self.join, other.join),
             grey: m(self.grey, other.grey),
             flare: m(self.flare, other.flare),
+            curl: m(self.curl, other.curl),
             shade: m(self.shade, other.shade),
             ..*self
         }
