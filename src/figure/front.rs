@@ -339,6 +339,7 @@ fn sweep(
     [from, to]: [f64; 2],
     end: f64,
     thick: f64,
+    flat: f64,
 ) {
     mass(scene, b, cols, Flow::Along, id, |t, r| {
         let lon = mix(from, to, t);
@@ -347,23 +348,32 @@ fn sweep(
         // the lower edge: from just under the hairline down to the brow, and past the eyes down the temple
         let start = y_of(brow.hairline(from)) - 0.02;
         let over_eye = mix(start, brow.at, step(0.0, 0.7, t));
-        let edge = mix(over_eye, end, step(42.0, 70.0, d) * step(0.35, 1.0, t));
+        let edge = mix(
+            over_eye,
+            end,
+            step(mix(38.0, 28.0, flat), mix(68.0, 56.0, flat), d) * step(0.35, 1.0, t),
+        );
         let edge = edge.min(y_of(line) - 0.006);
         let edge = if d < 40.0 { edge.max(LOWEST) } else { edge };
         let edge = edge + 0.02 * brow.messy.min(1.0) * (noise(t * 4.0 + id, 4.5) - 0.5);
         let lower = mix(line, lat_of(edge), brow.reach);
         // at its far end it narrows to a tail that lies on the edge
-        let upper = mix(line + 11.0, lower + 9.0, step(0.55, 1.0, t)).min(74.0);
+        let tail = lower + mix(9.0, 26.0, flat);
+        let upper = mix(line + 11.0, tail, step(0.55, 1.0, t)).min(74.0);
         let lat = mix(upper, lower, r);
         let ends = step(-0.12, 0.14, t) * (1.0 - step(0.72, 1.0, t)).max(0.08);
         let base = brow.mass(b, lon, upper).max(0.016) * brow.full;
         let (mut top, under) = rise(r, brow.mass(b, lon, upper), base, thick, ends);
         top += 0.012 * brow.curl * (t * 16.0).sin().abs() * step(0.4, 0.9, r) * ends;
+        // on long hair nothing stands before the brow: it lies on the mass and, under the hairline, on the skin
+        let body = thick * 0.3 * (PI * (0.1 + 0.8 * r)).sin() * ends;
+        let lies = (brow.mass(b, lon, lat) - 0.004).max(0.01) + body;
+        let top = mix(top, lies, flat);
         Spot {
             lon,
             lat,
             top,
-            under,
+            under: under.min(top - 0.001),
         }
     });
 }
@@ -379,10 +389,10 @@ fn curtains(scene: &mut Scene, b: &Build, brow: &Brow) {
     } else {
         0.0
     };
-    let end = mix(brow.at - 0.03, brow.at - 0.24, brow.long);
+    let end = mix(brow.at - 0.03, -0.13, brow.long);
     let thick = (0.02 + 0.09 * brow.lift + 0.012 * brow.curl) * brow.full;
     for s in [-1.0, 1.0] {
-        let to = s * mix(62.0, 73.0, brow.long);
+        let to = s * mix(62.0, 80.0, brow.long);
         // the two cross a little at the parting, so no skin shows between their roots
         sweep(
             scene,
@@ -393,6 +403,7 @@ fn curtains(scene: &mut Scene, b: &Build, brow: &Brow) {
             [part - 2.5 * s, to],
             end,
             thick,
+            brow.long,
         );
     }
 }
@@ -406,7 +417,7 @@ fn swept(scene: &mut Scene, b: &Build, brow: &Brow) {
     let end = mix(brow.at - 0.07, brow.at - 0.2, brow.long);
     let thick = (0.03 + 0.12 * brow.lift + 0.012 * brow.curl) * brow.full;
     let to = -s * mix(66.0, 74.0, brow.long);
-    sweep(scene, b, brow, 19, 47.0, [38.0 * s, to], end, thick);
+    sweep(scene, b, brow, 19, 47.0, [38.0 * s, to], end, thick, 0.0);
     // the short side of the parting
     let short = y_of(brow.hairline(62.0 * s)) - 0.05;
     sweep(
@@ -418,112 +429,110 @@ fn swept(scene: &mut Scene, b: &Build, brow: &Brow) {
         [33.0 * s, 64.0 * s],
         short,
         thick * 0.6,
+        0.0,
     );
 }
 
-/// The way of a thin strand or a lock from the hairline down: longitudes and heights it goes through, and how far it
-/// stands off the skin on its way.
-fn strand(
-    scene: &mut Scene,
-    b: &Build,
-    brow: &Brow,
-    [lon, to]: [f64; 2],
-    end: f64,
-    [wide, thick, id]: [f64; 3],
-) {
-    const N: usize = 8;
-    let line = brow.hairline(lon);
-    let root = line + 8.0;
-    let end = end.max(LOWEST).min(y_of(line) - 0.02);
-    let tip = mix(line - 3.0, lat_of(end), brow.reach);
-    let mass = brow.mass(b, lon, root);
-    let head = b.k.f.head;
-    let (mut pts, mut outs) = (Vec::new(), Vec::new());
-    for i in 0..N {
-        let t = i as f64 / (N - 1) as f64;
-        let bend = (t * PI).sin() * brow.curl * 6.0 * brow.side;
-        let at = mix(lon, to, t * t) + bend + (t * 3.0 * PI).sin() * brow.curl * 3.0;
-        let lat = mix(root, tip, t);
-        let off = mix((mass - 0.012).max(0.004), 0.008, step(0.0, 0.45, t))
-            + (0.02 * brow.lift + 0.002) * (t * PI).sin()
-            + 0.014 * brow.curl * step(0.7, 1.0, t);
-        let p = over(b, at, lat, off);
-        pts.push(put(b, p));
-        outs.push(app(&head, outward(p)));
-    }
-    let h = b.k.m.h;
-    let shape = Shape {
-        wide: wide * brow.full * h,
-        head: h,
-        thick,
-        blunt: 0.0,
-        merged: 0.6,
-        id,
-        kind: PLAIN,
-    };
-    clump(scene, "hair", b.mats.mane, &pts, &outs, shape);
-}
-
-/// Two to four soft locks that lie on the brow and leave most of it to be seen: a third and a fourth above an
-/// unruliness of 0.3 and 0.8. Each is wide at its root and ends in a point.
+/// Two or three soft locks that lie on the brow and leave most of it to be seen, three above an unruliness of 0.5.
+/// Each keeps its width along its way, bends along the brow and ends short and round.
 fn wisps(scene: &mut Scene, b: &Build, brow: &Brow) {
-    let count = 2 + usize::from(brow.messy > 0.3) + usize::from(brow.messy > 0.8);
-    // half a lock at its root, in degrees round the head: never under 0.02 head heights across
-    let wide = 5.0 + 2.5 * step(0.02, 0.09, brow.cut.lock);
-    let thick = (0.012 + 0.03 * brow.lift) * brow.full;
+    let count = 2 + usize::from(brow.messy > 0.5);
+    // half a lock in degrees round the head: never under 0.025 head heights across
+    let wide = 6.5 + 2.5 * step(0.02, 0.09, brow.cut.lock);
+    let thick = (0.014 + 0.03 * brow.lift) * brow.full;
     for i in 0..count {
         let k = i as f64;
         let x = 2.0 * (k + 0.5) / count as f64 - 1.0;
-        let lon = x * 30.0 + (noise(k * 1.7, 0.5) - 0.5) * 12.0;
-        // they lean the way the hair is swept, those at the sides outward
-        let lean = x * 18.0 - brow.side * 22.0 + (noise(k * 2.3, 8.5) - 0.5) * 14.0 * brow.messy;
+        let lon = x * 24.0 + 9.0 * brow.side + (noise(k * 1.7, 0.5) - 0.5) * 8.0;
+        // they sweep the same way, along the brow, not quite alike
+        let lean = -brow.side * (18.0 + 8.0 * noise(k * 2.3, 8.5) * (0.5 + brow.messy)) + x * 6.0;
         let line = brow.hairline(lon);
         let root = brow.rooted(lon, line + 9.0);
-        // uneven: one comes down to the height of the front, the next stops short of it
-        let short = if i % 2 == 0 { 0.0 } else { 0.05 } + 0.04 * noise(k * 3.1, 3.5);
-        let end = (brow.at - 0.02 + short).max(LOWEST).min(y_of(line) - 0.02);
+        let short = 0.035 * f64::from(u8::from(i == 1)) + 0.02 * noise(k * 3.1, 3.5);
+        let end = (brow.at - 0.02 + short).min(y_of(line) - 0.08).max(LOWEST);
         let tip = mix(line - 3.0, lat_of(end), brow.reach);
         mass(scene, b, 5, Flow::Down, 51.0 + k, |c, r| {
             let a = 2.0 * c - 1.0;
-            let at = lon + lean * r * r + 4.0 * brow.curl * brow.side * (r * PI * 1.5).sin();
-            // it narrows gently and is rounded off only near its end
-            let taper = ((1.0 - r.powi(5)).sqrt() * mix(1.0, 0.45, r)).max(0.08);
-            let lat = mix(root, tip, r);
-            let round = (1.0 - a * a).max(0.0).sqrt();
+            // the rows lie closer toward the end, so that it is round
+            let r = (r * PI / 2.0).sin();
+            let lat = mix(root, tip, 1.0 - (1.0 - r).powf(1.7));
+            let at = lon + lean * r.powf(2.2) + 4.0 * brow.curl * brow.side * (r * PI * 1.5).sin();
+            let taper = (1.0 - 0.2 * r) * (1.0 - r.powi(6)).max(0.0).sqrt().max(0.35);
+            let round = (1.0 - a * a * 0.8).sqrt();
             let lies = brow.mass(b, at, root).max(0.014) - 0.004;
-            let skin = mix(lies, 0.01, step(0.0, 0.45, r));
-            let body = thick * round * taper * step(0.0, 0.3, r);
+            let skin = mix(lies, 0.012, step(0.0, 0.45, r));
+            let body = thick * round * step(0.0, 0.3, r) * (1.0 - 0.5 * r * r);
             Spot {
                 lon: at + a * wide * brow.full * taper,
                 lat,
-                top: skin + body + 0.008 * brow.curl * step(0.7, 1.0, r),
+                top: skin + body,
                 under: 0.006,
             }
         });
     }
 }
 
-/// One lock that falls from the hairline onto the brow, off the middle.
+/// One lock from the hairline, off the middle: where the hair is lifted it stands up as a tuft and tips over, else
+/// it lies on the brow. A smaller one goes beside it. It is hair of its own: it is there on a cropped head too.
 fn lock(scene: &mut Scene, b: &Build, brow: &Brow) {
     let s = brow.side;
-    let wide = clamp(brow.cut.lock, 0.02, 0.09) * 1.4;
-    // a lock with a smaller one beside it, their ends turned to the middle
-    strand(
-        scene,
-        b,
-        brow,
-        [20.0 * s, 1.0 * s],
-        brow.at - 0.02,
-        [wide, 0.55, 57.0],
-    );
-    strand(
-        scene,
-        b,
-        brow,
-        [23.0 * s, 15.0 * s],
-        brow.at + 0.05,
-        [wide * 0.6, 0.5, 58.0],
-    );
+    let wide = (0.06 + 0.7 * clamp(brow.cut.lock, 0.02, 0.09)) * brow.full;
+    let stands = step(0.14, 0.24, brow.lift);
+    let high = (0.1 + 0.34 * brow.lift) * brow.full;
+    let head = b.k.f.head;
+    for (n, (size, lon, turn)) in [(1.0, 17.0, -14.0), (0.6, 27.0, -5.0)]
+        .into_iter()
+        .enumerate()
+    {
+        const N: usize = 8;
+        let (lon, turn) = (lon * s, turn * s);
+        let line = brow.hairline(lon);
+        let root = brow.rooted(lon, line + 8.0);
+        let end = (brow.at - 0.02 + 0.05 * n as f64)
+            .min(y_of(line) - 0.19 * size)
+            .max(LOWEST);
+        let tip = lat_of(end);
+        let mass = brow.mass(b, lon, root);
+        // the tuft goes up and a little forward from its root, and its end falls over to a side
+        let foot = over(
+            b,
+            lon,
+            line + 3.0,
+            (brow.mass(b, lon, line + 3.0) - 0.025).max(0.0),
+        );
+        let tall = high * size;
+        let knee = add(foot, [0.01 * s, tall * 1.25, 0.05]);
+        let top = add(foot, [-0.09 * s * size, tall * 0.85, 0.13 * size]);
+        let (mut pts, mut outs) = (Vec::new(), Vec::new());
+        for i in 0..N {
+            let t = i as f64 / (N - 1) as f64;
+            let bend = 7.0 * brow.curl * s * (t * PI * 1.5).sin();
+            let lies = over(
+                b,
+                lon + turn * t * t + bend,
+                mix(root, tip, t),
+                mix((mass - 0.012).max(0.006), 0.016, step(0.0, 0.45, t))
+                    + 0.012 * (t * PI).sin()
+                    + 0.016 * brow.curl * step(0.7, 1.0, t),
+            );
+            let up = mixv(mixv(foot, knee, t), mixv(knee, top, t), t);
+            let p = mixv(lies, up, stands);
+            pts.push(put(b, p));
+            let front = unit(mixv(outward(lies), [0.0, 0.45, 0.9], stands));
+            outs.push(app(&head, front));
+        }
+        let h = b.k.m.h;
+        let shape = Shape {
+            wide: wide * size * h,
+            head: h,
+            thick: 0.45 + 0.15 * stands,
+            blunt: 0.3 * (1.0 - stands),
+            merged: 0.5,
+            id: 57.0 + n as f64,
+            kind: PLAIN,
+        };
+        clump(scene, "hair", b.mats.mane, &pts, &outs, shape);
+    }
 }
 
 /// The hair stood up from the brow and rolled back: a volume over the forehead, as high as the hair is lifted.

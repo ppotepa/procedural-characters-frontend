@@ -1,15 +1,16 @@
 //! The hair that leaves the head: ways over it from their roots, sheets through ways that lie side by side, and a few
 //! clumps over them where the hair is unruly.
 use super::build::Build;
-use super::clump::{clump, Shape, BUNDLE, PLAIN};
+use super::cap::depth;
+use super::clump::{clump, Shape, BUNDLE, COIL, CURL, LONG, PLAIN, SPAN};
 use super::hair::{free, table, tied, Hairline};
-use super::hairdo::{Ends, Front, Hairdo, Run, Shave};
+use super::hairdo::{Ends, Front, Hairdo, Run, Shave, Tie};
 use super::hats::{self, Covered};
 use super::lying::Fall;
 use super::math::{
     add, app, clamp, cross, dot, hash, len, mix, mixv, mul, noise, step, sub, unit, RAD, V3,
 };
-use super::scalp::inside;
+use super::scalp::{inside, low};
 use super::scene::{Scene, Sheet};
 use super::skull::{outside, Skull};
 use std::f64::consts::{PI, TAU};
@@ -19,6 +20,8 @@ fn fringe(cut: &Hairdo) -> Option<f64> {
     (cut.front == Front::Fringe).then_some(cut.brow)
 }
 
+/// Hair at least this long, in head heights, takes the light twice on its fall.
+const LIT_TWICE: f64 = 0.8;
 /// Hair shorter than this leaves no way of its own: the mass on the skull shows it.
 const SHORT: f64 = 0.12;
 
@@ -39,11 +42,20 @@ fn line_height(long: f64) -> f64 {
 }
 
 /// The hair of a cut that sheets and clumps are laid for: thinner the further it stands on end, and none where the
-/// mass on the head is all of it: from half way up, and on a short strip.
+/// mass on the head is all of it: from half way up, on a tuft, on a short strip and on a short head of curls.
 fn leaving(cut: &Hairdo) -> Option<Hairdo> {
-    let lies = 1.0 - 2.0 * clamp(cut.stand, 0.0, 0.5);
-    let strip = cut.shave == Shave::Strip && cut.long() < 0.5;
-    (lies > 0.0 && !strip).then_some(Hairdo {
+    // curls that are short stay on the head: what would leave it would stand off as flaps
+    let curled = step(0.15, 0.5, cut.curl) * (1.0 - step(0.55, 1.1, cut.long()));
+    let lies = (1.0 - 2.0 * clamp(cut.stand, 0.0, 0.5)) * (1.0 - curled);
+    // what is tied runs to its tie on the mass; only a half tail or a half knot leaves hair to hang
+    let gathered = !matches!(cut.tie, Tie::None | Tie::HalfTail | Tie::HalfBun);
+    let none = gathered
+        || match cut.shave {
+            Shave::Tuft => true,
+            Shave::Strip => cut.long() < 0.5,
+            _ => false,
+        };
+    (lies > 0.0 && !none).then_some(Hairdo {
         top: cut.top * lies,
         sides: cut.sides * lies,
         back: cut.back * lies,
@@ -52,10 +64,59 @@ fn leaving(cut: &Hairdo) -> Option<Hairdo> {
     })
 }
 
-/// How many degrees a place beside the head lies inside what grows longer than roots.
-fn grows_at(cut: &Hairdo, p: V3) -> f64 {
+/// Lays a place beside or behind the head on the surface of the mass: no nearer to the head than the mass is there,
+/// and under the rim of the mass no nearer to its middle than the rim is, so that the hair covers it in one sweep.
+/// `over`: how far above that surface.
+fn on_mass(skull: &Skull, cut: &Hairdo, cover: Option<Hairline>, p: V3, over: f64) -> V3 {
+    let d = p[0].atan2(p[2]).abs() / RAD;
+    if cut.gone > 0.0 && p[1] > 0.2 && p[2] < 0.12 {
+        let full = Hairdo { gone: 0.0, ..*cut };
+        let lon = p[0].atan2(p[2]) / RAD;
+        let lat = clamp(2.0 * p[1], -1.0, 1.0).asin() / RAD;
+        let deep = depth(&full, cover, lon, lat).max(0.0);
+        let mass = [0.0, 0.1, -0.032];
+        let on = skull.on(lon, lat);
+        let surface: V3 = std::array::from_fn(|i| mass[i] + (on[i] - mass[i]) * (1.0 + deep));
+        let (reach, have) = (len(sub(surface, mass)) + over, len(sub(p, mass)));
+        // combed over, it lies on that height: not under it and not standing off
+        if have > 1e-6 && (have < reach || cut.run != Run::Down) {
+            let w = if have < reach {
+                1.0
+            } else {
+                step(0.2, 0.3, p[1])
+            };
+            return add(mass, mul(sub(p, mass), mix(1.0, reach / have, w)));
+        }
+        return p;
+    }
+    let w = step(50.0, 75.0, d) * (1.0 - step(0.46, 0.5, p[1]));
+    if w <= 0.0 {
+        return p;
+    }
+    let lon = p[0].atan2(p[2]) / RAD;
     let lat = clamp(2.0 * p[1], -1.0, 1.0).asin() / RAD;
-    inside(cut, p[0].atan2(p[2]).abs() / RAD, lat)
+    if cut.shave != Shave::None && lat < low(cut, d) {
+        return p;
+    }
+    let mut at = lat.max(low(cut, d) + 8.0);
+    // long hair falls from where the head is widest instead of curving in to the neck under the mass
+    at = mix(at, at.max(6.0), step(0.5, 0.9, cut.long()));
+    let deep = depth(cut, cover, lon, at).max(0.0);
+    let on = skull.on(lon, at);
+    // over the rim the way out is from the middle of the mass, under it the way out from the neck
+    let middle = [0.0, if at > lat { p[1] } else { 0.1 }, -0.032];
+    let mass = [0.0, 0.1, -0.032];
+    let surface: V3 = std::array::from_fn(|i| mass[i] + (on[i] - mass[i]) * (1.0 + deep));
+    let flat = if at > lat {
+        [surface[0], p[1], surface[2]]
+    } else {
+        surface
+    };
+    let (reach, have) = (len(sub(flat, middle)) + over, len(sub(p, middle)));
+    if have >= reach || have < 1e-6 {
+        return p;
+    }
+    add(middle, mul(sub(p, middle), mix(1.0, reach / have, w)))
 }
 
 /// The way along the head a cut is combed, at a place whose outward direction is `u`.
@@ -167,16 +228,6 @@ fn lock_way(skull: &Skull, cut: &Hairdo, covered: bool, own: &Own, root: V3) -> 
         .unwrap_or(if covered { 0.25 } else { 1.0 } * cut.lift * (0.75 + 0.5 * draw(3.0)));
     let (mut pts, mut outs): (Vec<V3>, Vec<V3>) = (Vec::new(), Vec::new());
     let mut p = root;
-    // how far the way has gone over what is shaven or bald, and how far its length lets it
-    let bared = cut.shave != Shave::None || cut.gone > 0.0;
-    let (mut over, reach) = (
-        0.0,
-        if cut.shave == Shave::Strip {
-            0.0
-        } else {
-            (own.long - 0.6).max(0.0)
-        },
-    );
     for step_at in 0..steps {
         let k = step_at as f64;
         let u = unit([p[0], p[1] - 0.02, p[2] + 0.03]);
@@ -189,26 +240,6 @@ fn lock_way(skull: &Skull, cut: &Hairdo, covered: bool, own: &Own, root: V3) -> 
                 outs.push(unit(u));
             }
             break;
-        }
-        if bared && grows_at(cut, p) <= 0.0 {
-            if let Some(&last) = pts.last() {
-                over += len(sub(p, last));
-                if over > reach {
-                    // it ends on the edge of the shave
-                    let (mut near, mut far) = (0.0, 1.0);
-                    for _ in 0..6 {
-                        let mid = (near + far) / 2.0;
-                        if grows_at(cut, mixv(last, p, mid)) > 0.0 {
-                            near = mid;
-                        } else {
-                            far = mid;
-                        }
-                    }
-                    pts.push(mixv(last, p, near));
-                    outs.push(u);
-                    break;
-                }
-            }
         }
         pts.push(p);
         // what hangs well below the head faces away from the neck, not down along itself
@@ -234,11 +265,25 @@ fn lock_way(skull: &Skull, cut: &Hairdo, covered: bool, own: &Own, root: V3) -> 
         };
         // below the ears it hangs, however it was combed
         let mut hang = fallen.max(step(0.0, -0.3, p[1]));
+        // where the ways would run together behind the head they turn down, one under the other
+        hang = hang.max(step(-0.45, -0.8, u[2]));
+        if cut.ends != Ends::Points && own.long > 0.6 && p[2] < 0.0 {
+            hang = hang.max(0.85);
+        }
         // what is rooted low behind the ears is not combed forward again
         if !own.top && p[2] < -0.05 {
             hang = hang.max(0.85);
         }
+        // beside shaven skin long hair of the top falls over the edge, it does not stay on top like a lid
+        if cut.shave != Shave::None && own.top {
+            hang = hang.max(0.75 * step(0.35, 0.6, own.long) * step(0.0, 0.15, t));
+        }
         let mut v = mixv(run_at(cut, u), [0.0, -1.0, 0.0], hang);
+        if own.top && cut.gone > 0.0 && cut.run == Run::Side && p[1] > 0.25 {
+            // it is laid across the bare top and back over the crown
+            v[1] *= 0.3;
+            v[2] -= 0.8 * step(0.0, 2.0, cut.gone);
+        }
         v = add(
             v,
             [
@@ -388,7 +433,7 @@ fn even(pts: &[V3], outs: &[V3], rows: usize, share: f64) -> (Vec<V3>, Vec<V3>) 
 }
 
 /// One sheet of hair through ways that lie side by side.
-fn sheet(scene: &mut Scene, b: &Build, run: &[&Way], rows: usize, parted: f64) {
+fn sheet(scene: &mut Scene, b: &Build, run: &[&Way], rows: usize, cut: &Hairdo, parted: f64) {
     let h = b.k.m.h;
     let cols: Vec<f64> = (0..run.len())
         .map(|i| run[0].0 + 360.0 / ROUND as f64 * i as f64)
@@ -415,16 +460,29 @@ fn sheet(scene: &mut Scene, b: &Build, run: &[&Way], rows: usize, parted: f64) {
         let out = (noise(cols[c] * 0.31, 3.0) - 0.5) * parted * h * v;
         add(pts[r], mul(outs[r], out))
     });
+    // the fold under the end does not shade the row over it
+    let n = cols.len();
+    for c in 0..n {
+        let above = scene.vertices[start + (rows - 2) * n + c].slope;
+        scene.vertices[start + (rows - 1) * n + c].slope = above;
+    }
     for (i, vertex) in scene.vertices[start..].iter_mut().enumerate() {
         let (r, c) = ((i / cols.len()).min(rows - 1), i % cols.len());
         // a sheet that does not go all round has no inside to tell its outside by
         if dot(vertex.slope.map(f64::from), run[c].2[r]) < 0.0 {
             vertex.slope = vertex.slope.map(|x| -x);
         }
-        let on = [
-            cols[c] * RAD * 0.36 / BUNDLE,
-            PLAIN + r as f64 / (rows - 1) as f64,
-        ];
+        let (round, share) = (cols[c] * RAD * 0.36 / BUNDLE, r as f64 / (rows - 1) as f64);
+        let on = if cut.curl > 0.5 {
+            // curls are painted by place: round the head and down the hair, in bundles
+            let kind = if cut.curl > 0.75 { COIL } else { CURL };
+            let down = (share - 0.5) * cut.long() / BUNDLE;
+            [round, kind + clamp(0.5 + down / SPAN, 0.0, 1.0)]
+        } else if cut.long() > LIT_TWICE {
+            [round, LONG + share]
+        } else {
+            [round, PLAIN + share]
+        };
         vertex.on = on.map(|x| x as f32);
     }
 }
@@ -470,6 +528,19 @@ pub(super) fn sheets(scene: &mut Scene, b: &Build, cut: &Hairdo, hat: &Covered) 
     }
     if around > 1.2 {
         rings.push((-18.0, 100.0));
+    }
+    // hair of one length cut to a line is one sheet from the top: under layers would show their own ends
+    if lined && cut.top >= 0.9 * around && around <= 1.2 {
+        rings.truncate(1);
+    }
+    // round a bald top the hair is a wreath: one curtain from temple to temple
+    if cut.gone >= 4.5 {
+        rings = vec![(20.0, 55.0)];
+    }
+    // under a half tail or a half knot only what is rooted below it hangs
+    if matches!(cut.tie, Tie::HalfTail | Tie::HalfBun) {
+        let under = cut.tie_at.max(10.0) - 6.0;
+        rings = vec![(under, 55.0)];
     }
     let coiled = ringlets(cut) && !covered;
     // behind ringlets hangs a plain sheet of the same hair, so that nothing shows through between them
@@ -552,7 +623,16 @@ fn lay(scene: &mut Scene, b: &Build, cut: &Hairdo, hat: &Covered, ring: Ring, ro
             let same = step(0.55, 0.95, cut.top / cut.length(d, 0.0).max(SHORT));
             long = (long - (62.0 - lat) * 0.0046 * same).max(0.0);
         }
-        if long < if top { SHORT } else { 1.7 * SHORT } {
+        if top && cut.gone > 0.0 && cut.run != Run::Down {
+            long *= 1.0 + 0.7 * step(0.0, 3.0, cut.gone);
+        }
+        // a very short top beside long hair is left to the mass: its sheet would end in a crack
+        let least = if top && cut.long() > 2.5 * cut.top {
+            1.7 * SHORT
+        } else {
+            SHORT
+        };
+        if long < if top { least } else { 1.7 * SHORT } {
             ways.push(None);
             continue;
         }
@@ -562,7 +642,8 @@ fn lay(scene: &mut Scene, b: &Build, cut: &Hairdo, hat: &Covered, ring: Ring, ro
         let zone = cut.length(d, 0.0);
         let mut stop = cut.hem.unwrap_or(-9.0);
         let reach = if lined {
-            stop = stop.max(line_height(zone));
+            // an under layer ends above the outer one, out of sight
+            stop = stop.max(line_height(zone)) + 0.11 * ring.layer;
             // long enough to get to the line
             long.max(zone * 0.6) * (1.0 + 0.6 * step(0.35, 0.55, zone))
         } else {
@@ -581,22 +662,30 @@ fn lay(scene: &mut Scene, b: &Build, cut: &Hairdo, hat: &Covered, ring: Ring, ro
             ways.push(None);
             continue;
         }
-        let edged = (cut.shave != Shave::None || cut.gone > 0.0)
-            && pts.last().is_some_and(|p| grows_at(cut, *p) < 2.0);
+        for (k, p) in pts.iter_mut().enumerate() {
+            // it leaves the head on the surface of the mass and rises over it
+            let over = mix(0.0, 0.018, step(0.0, 3.0, k as f64));
+            *p = on_mass(skull, cut, hat.cover, *p, over);
+        }
         turn_end(skull, cut.ends, zone, &mut pts, &outs);
-        wave_way(cut, 1.4 * draw(7.0), &mut pts, &outs);
+        // all layers wave in one phase, or they would cross
+        wave_way(cut, 1.4 * noise(x + 51.0, z), &mut pts, &outs);
         let pts: Vec<V3> = pts.iter().map(|p| mirrored(*p, cut.side)).collect();
         let outs: Vec<V3> = outs.iter().map(|p| mirrored(*p, cut.side)).collect();
-        let [mut way, outs] = onto_body(b, cut, &pts, &outs, 0.014);
+        // the outer layer lies a little clearer of the body: its flat faces would let a shoulder through
+        let gap = if top { 0.022 } else { 0.014 };
+        let [mut way, outs] = onto_body(b, cut, &pts, &outs, gap);
         // a lower layer lies under the one above it, so that they do not cut through each other in teeth
         for (p, o) in way.iter_mut().zip(&outs) {
-            *p = sub(*p, mul(*o, 0.012 * h * ring.layer));
+            // but never into the clothes: in a run the back comes up to meet it
+            *p = b
+                .lying
+                .press(sub(*p, mul(*o, 0.024 * h * ring.layer)), 0.014);
         }
         // the points are of unequal widths and depths: they follow a noise round the head, not every other way
         let short = step(0.3, 0.7, noise(x * 1.9 + ring.layer * 5.0, z * 1.9));
         let end = even(&way, &outs, 2, 1.0).0[1];
-        let jag = if edged { 0.0 } else { ring.jag * short };
-        let (pts, outs) = even(&way, &outs, rows, 1.0 - jag);
+        let (pts, outs) = even(&way, &outs, rows, 1.0 - ring.jag * short);
         ways.push(Some((turn, pts, outs, end)));
     }
     let n = ways.len();
@@ -622,7 +711,7 @@ fn lay(scene: &mut Scene, b: &Build, cut: &Hairdo, hat: &Covered, ring: Ring, ro
         if s + 1 == count || !joined[j] {
             // fewer ways than these would hang as a lone narrow lock
             if run.len() >= BROAD {
-                sheet(scene, b, &run, rows, parted);
+                sheet(scene, b, &run, rows, cut, parted);
             }
             run.clear();
         }

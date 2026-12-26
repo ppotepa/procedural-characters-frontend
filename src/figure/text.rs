@@ -276,6 +276,7 @@ fn read_whiskers(to: &mut Whiskers, name: &str, v: &Json) -> bool {
         "burns" => set(&mut to.burns, within(Whiskers::LENGTH)),
         "neck" => set(&mut to.neck, within(Whiskers::LENGTH)),
         "high" => set(&mut to.high, within(Whiskers::HIGH)),
+        "join" => set(&mut to.join, within(Whiskers::SHARE)),
         "outline" => set(&mut to.outline, word.and_then(Outline::named)),
         "shade" => set(&mut to.shade, within(Whiskers::SHARE)),
         "plaits" => set(
@@ -555,6 +556,7 @@ fn whiskers_of(w: &Whiskers) -> Json {
         ("burns", Json::Number(w.burns)),
         ("neck", Json::Number(w.neck)),
         ("high", Json::Number(w.high)),
+        ("join", Json::Number(w.join)),
         ("outline", word(w.outline.word())),
         ("shade", Json::Number(w.shade)),
         ("plaits", Json::Number(f64::from(w.plaits))),

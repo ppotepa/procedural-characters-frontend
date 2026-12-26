@@ -43,12 +43,17 @@ pub fn natural(cut: &Hairdo, d: f64) -> f64 {
         - cut.peak * (1.0 - d / 17.0).max(0.0)
 }
 
+/// The tuft that is left over the brow: its middle, as a latitude, and its radius, in degrees.
+const TUFT: [f64; 2] = [61.0, 21.0];
+
 /// The line over which the hair of a cut is longer than its roots.
 pub fn low(cut: &Hairdo, d: f64) -> f64 {
+    let [middle, wide] = TUFT;
     match cut.shave {
         Shave::Sides => line(d, cut.line[0], cut.shave_to, cut.shave_to - 4.0),
         Shave::Nape => natural(cut, d).max(mix(-90.0, cut.shave_to, step(96.0, 126.0, d))),
-        Shave::Tuft if d < 30.0 => 62.0,
+        // the lower edge of the tuft, and beside it the wreath
+        Shave::Tuft if d < 30.0 => middle - (wide * wide - (d * 0.5).powi(2)).max(0.0).sqrt(),
         Shave::Tuft => mix(
             mix(34.0, 4.0, step(40.0, 74.0, d)),
             -26.0,
@@ -62,7 +67,6 @@ pub fn low(cut: &Hairdo, d: f64) -> f64 {
 fn high(cut: &Hairdo, d: f64) -> Option<f64> {
     match cut.shave {
         Shave::Crown => Some(mix(cut.shave_to, cut.shave_to + 6.0, step(60.0, 110.0, d))),
-        Shave::Tuft if d < 30.0 => Some(82.0),
         Shave::Tuft => Some(mix(
             mix(6.0, 20.0, step(52.0, 80.0, d)),
             34.0,
@@ -70,6 +74,14 @@ fn high(cut: &Hairdo, d: f64) -> Option<f64> {
         )),
         _ => None,
     }
+}
+
+/// How many degrees a place lies inside the round patch of a tuft.
+fn tuft(d: f64, lat: f64) -> f64 {
+    let [middle, wide] = TUFT;
+    let ((y, r), (my, mr)) = ((lat * RAD).sin_cos(), (middle * RAD).sin_cos());
+    let cos = y * my + r * mr * (d * RAD).cos();
+    wide - clamp(cos, -1.0, 1.0).acos() / RAD
 }
 
 /// The value of one of the eight stages of going bald, and between two of them.
@@ -108,6 +120,12 @@ fn within(low: f64, high: Option<f64>, bald: f64, d: f64, lat: f64) -> f64 {
 /// How many degrees a place lies inside the hair of a cut that is longer than its roots; none of it grows where that
 /// is not above 0.
 pub fn inside(cut: &Hairdo, d: f64, lat: f64) -> f64 {
+    if cut.shave == Shave::Tuft {
+        // the wreath has no place over the brow: there its two lines have crossed
+        let wreath = within(low(cut, d.max(30.0)), high(cut, d), cut.gone, d, lat);
+        let patch = tuft(d, lat).min(within(natural(cut, d), None, cut.gone, d, lat));
+        return wreath.max(patch);
+    }
     let edge = within(low(cut, d), high(cut, d), cut.gone, d, lat);
     match cut.shave {
         // a strip over the top: as far to either side of the middle as it is wide

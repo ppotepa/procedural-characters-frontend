@@ -550,19 +550,31 @@ impl Face {
 
     /// Where a beard grows on the cheeks: a shade of stubble, or skin under the locks.
     fn stubble(&self, at: Spot, my: f64, h: &mut Hit) {
-        let Some(high) = self.beard.high(at.u.abs()) else {
+        let Some([grown, shade]) = self.beard.skin(at.u.abs(), at.y) else {
             return;
         };
-        let below = clamp(at.y * 2.0, -1.0, 1.0).asin() / RAD < high;
-        if !below || (at.ax < 0.1 && my.abs() < 0.03) {
+        if at.ax < 0.1 && my.abs() < 0.03 {
             return;
         }
         let n = noise(at.u * 1.6, at.y * 190.0);
-        if !self.beard.shade() {
+        // the darker skin under a grown beard thins out at its edge as the hair does
+        if grown > 0.2 + 0.6 * n {
             h.mat = self.paints.under;
-        } else if n > 0.32 {
+            h.light += (n - 0.5) * 0.2;
+            return;
+        }
+        let dark = self.beard.shade();
+        let dense = shade * super::math::mix(0.25, 1.0, dark);
+        if dense <= 0.05 {
+            return;
+        }
+        if n > super::math::mix(0.82, 0.2, dense) {
             h.mat = self.paints.stub;
         }
-        h.light += (n - 0.5) * 0.2;
+        // a heavy stubble has darker points in it
+        if n > super::math::mix(1.0, 0.45, (2.0 * dense - 1.0).max(0.0)) {
+            h.mat = self.paints.under;
+        }
+        h.light += (n - 0.5) * 0.2 - 0.14 * dense;
     }
 }

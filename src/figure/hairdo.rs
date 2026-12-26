@@ -211,6 +211,51 @@ impl Hairdo {
         self.top.max(self.sides).max(self.back)
     }
 
+    /// This hairdo a share of the way toward another: at 0 itself, at 1 the other's measures on its own choices. Every
+    /// measure lies between the two. The choices stay its own (how it is combed, worn in front, tied, shaven, how it
+    /// ends, the side of its parting), and a measure that belongs to a choice moves only where both chose alike: where
+    /// the knot sits and how long the tail is, how far up the head is shaven, how low a fringe hangs, the line the ends
+    /// are cut to.
+    pub fn toward(&self, other: &Hairdo, share: f64) -> Hairdo {
+        let t = share.clamp(0.0, 1.0);
+        let m = |a: f64, b: f64| mix(a, b, t);
+        let alike = |same: bool, a: f64, b: f64| if same { m(a, b) } else { a };
+        let (tied, shaven, worn) = (
+            self.tie == other.tie,
+            self.shave == other.shave,
+            self.front == other.front,
+        );
+        Hairdo {
+            line: [0, 1, 2].map(|n| m(self.line[n], other.line[n])),
+            temples: m(self.temples, other.temples),
+            peak: m(self.peak, other.peak),
+            gone: m(self.gone, other.gone),
+            skin: m(self.skin, other.skin),
+            shave_to: alike(shaven, self.shave_to, other.shave_to),
+            stubble: alike(shaven, self.stubble, other.stubble),
+            top: m(self.top, other.top),
+            sides: m(self.sides, other.sides),
+            back: m(self.back, other.back),
+            lift: m(self.lift, other.lift),
+            stand: m(self.stand, other.stand),
+            fall: m(self.fall, other.fall),
+            messy: m(self.messy, other.messy),
+            wave: m(self.wave, other.wave),
+            turns: m(self.turns, other.turns),
+            curl: m(self.curl, other.curl),
+            lock: m(self.lock, other.lock),
+            hem: match (self.hem, other.hem) {
+                (Some(a), Some(b)) => Some(m(a, b)),
+                _ => self.hem,
+            },
+            brow: alike(worn, self.brow, other.brow),
+            tie_at: alike(tied, self.tie_at, other.tie_at),
+            tail: alike(tied, self.tail, other.tail),
+            thick: m(self.thick, other.thick),
+            ..*self
+        }
+    }
+
     /// How long the hair is that is rooted at a place: `d` degrees round the head from the front, `lat` degrees up.
     /// The top reaches down to the hairline in front; the sides and the back begin under the crown.
     pub fn length(&self, d: f64, lat: f64) -> f64 {
@@ -266,6 +311,9 @@ pub struct Whiskers {
     pub neck: f64,
     /// How high on the cheeks it grows, in degrees: -2 as it grows, -6 trimmed to a line.
     pub high: f64,
+    /// How far a moustache and a beard grow together round the corners of the mouth, 0 to 1: at 0 the corners are
+    /// bare and the moustache stands over a beard of its own, at 1 the ring round the mouth is closed.
+    pub join: f64,
     pub outline: Outline,
     /// How dark the shade of stubble is where the face is not shaven clean, 0 to 1.
     pub shade: f64,
@@ -295,6 +343,7 @@ impl Whiskers {
         burns: 0.0,
         neck: 0.0,
         high: -2.0,
+        join: 1.0,
         outline: Outline::Round,
         shade: 0.0,
         plaits: 0,
@@ -310,6 +359,31 @@ impl Whiskers {
         [self.patch, self.chin, self.jaw, self.cheeks, self.burns]
             .into_iter()
             .fold(self.neck, f64::max)
+    }
+
+    /// These whiskers a share of the way toward others: at 0 themselves. Every measure lies between the two; the form
+    /// of the moustache, the outline of the beard and its plaits stay their own. Hair on the lip moves only where both
+    /// wear it there, so nobody gains a moustache or loses one on the way.
+    pub fn toward(&self, other: &Whiskers, share: f64) -> Whiskers {
+        let t = share.clamp(0.0, 1.0);
+        let m = |a: f64, b: f64| mix(a, b, t);
+        let lipped = self.lip > 0.0 && other.lip > 0.0;
+        let alike = |a: f64, b: f64| if lipped { m(a, b) } else { a };
+        Whiskers {
+            lip: alike(self.lip, other.lip),
+            wide: alike(self.wide, other.wide),
+            droop: alike(self.droop, other.droop),
+            patch: m(self.patch, other.patch),
+            chin: m(self.chin, other.chin),
+            jaw: m(self.jaw, other.jaw),
+            cheeks: m(self.cheeks, other.cheeks),
+            burns: m(self.burns, other.burns),
+            neck: m(self.neck, other.neck),
+            high: m(self.high, other.high),
+            join: m(self.join, other.join),
+            shade: m(self.shade, other.shade),
+            ..*self
+        }
     }
 }
 

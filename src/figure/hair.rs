@@ -39,11 +39,6 @@ pub fn lock_grain(u: f64, v: f64, hit: &mut Hit) {
         + 0.07 * v;
 }
 
-/// How wide a lock is along its length.
-pub fn taper(width: f64) -> impl Fn(f64) -> f64 {
-    move |t| width * if t < 0.15 { 0.65 + 2.3 * t } else { 1.0 } * (1.0 - 0.7 * t.powf(2.7))
-}
-
 /// Puts a place of the head into the picture: what is above the jaw turns with the head, what is below hangs.
 pub fn free(b: &Build, p: V3) -> V3 {
     let a = b.at(p[0], p[1], p[2]);

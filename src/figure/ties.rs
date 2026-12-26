@@ -1,308 +1,705 @@
-//! Hair that is tied: tails, knots and plaits, and the bands that hold them.
+//! Hair that is tied: tails, knots and plaits, and the bands that hold them. All of it follows from where it is tied
+//! (`tie_at`), how long it hangs (`tail`), how thick it is (`thick`) and on which side (`side`).
 use super::build::Build;
+use super::cap::depth;
 use super::cloth::smooth_path;
-use super::clump::{clump, Shape};
-use super::hair::{free, place, taper};
+use super::clump::{clump, Shape, BUNDLE, PLAIN};
+use super::hair::{free, place};
 use super::hairdo::{Hairdo, Tie};
 use super::lying::Fall;
-use super::math::{add, app, cross, hash, mix, mul, sub, unit, RAD, V3};
-use super::scene::Scene;
-use std::f64::consts::TAU;
+use super::math::{add, app, clamp, cross, dot, len, mix, mixv, mul, step, sub, unit, RAD, V3};
+use super::person::Carry;
+use super::scene::{Scene, Sheet};
+use super::skull::outside;
+use std::f64::consts::{PI, TAU};
 
-/// A band of ribbon round the hair.
-fn tie(scene: &mut Scene, b: &Build, at: V3, r: f64) {
-    let h = b.k.m.h;
-    let size = [r * h, r * h, r * h * 0.55];
-    let middle = free(b, at);
-    scene.ball(
-        "tie",
-        b.mats.band,
-        middle,
-        &b.k.f.head,
-        size,
-        2.0,
-        6.0,
-        10.0,
-    );
-}
+/// Two plaits tied lower than this hang to the front, tied higher down the back.
+const FRONT_UNDER: f64 = 25.0;
+/// The one side tail hangs to the front when tied lower than this, and falls from the side of the head when higher.
+const SIDE_UNDER: f64 = 40.0;
 
-/// A tail of hair along a path from where it is tied: one body, and a few thinner ones that part from it toward the end.
-fn tail(scene: &mut Scene, b: &Build, path: &[V3], r: f64, count: usize) {
-    let mid = smooth_path(path, 12);
-    let (h, head) = (b.k.m.h, b.k.f.head);
-    for i in 0..1 + count.min(3) {
-        let n = i as f64;
-        let (a, q) = (n * 2.4, if i == 0 { 0.0 } else { 0.6 });
-        let pts: Vec<V3> = mid
-            .iter()
-            .enumerate()
-            .map(|(k, p)| {
-                let t = k as f64 / 11.0;
-                let s = r * q * t;
-                let at = [
-                    p[0] + (a + t).cos() * s,
-                    p[1] - (hash(n) * 0.09) * t,
-                    p[2] + (a + t).sin() * s,
-                ];
-                free(b, at)
-            })
-            .collect();
-        let out = app(&head, unit([a.cos() * q, 0.1, a.sin() * q - 0.6]));
-        let fall = Fall {
-            gap: 0.005 + r * h * 0.4,
-            part: 0.0,
-        };
-        let [way, outs] = b.lying.hang(&pts, &vec![out; pts.len()], fall);
-        let shape = Shape {
-            wide: r * h * if i == 0 { 1.05 } else { 0.55 },
-            head: h,
-            thick: if i == 0 { 0.85 } else { 0.6 },
-            blunt: 0.15,
-            merged: 0.2,
-            id: n + 40.0,
-            kind: 0.0,
-        };
-        clump(scene, "hair tail", b.mats.mane, &way, &outs, shape);
-    }
-}
-
-/// A plait along a path; `ring`: it goes round the head instead of hanging.
-pub fn plait(scene: &mut Scene, b: &Build, path: &[V3], r: f64, turns: f64, ring: bool) {
-    let n = (turns * 7.0 + 0.5).floor() as usize;
-    let mid = smooth_path(path, n);
-    let h = b.k.m.h;
-    let head = b.k.f.head;
-    let line = if ring {
-        mid.iter().map(|p| place(b, *p)).collect()
-    } else {
-        let pts: Vec<V3> = mid.iter().map(|p| free(b, *p)).collect();
-        let outs = vec![head[2]; pts.len()];
-        let fall = Fall {
-            gap: r * h * 0.75,
-            part: 0.0,
-        };
-        smooth_path(&b.lying.hang(&pts, &outs, fall)[0], n)
-    };
-    for strand in 0..3 {
-        let k = f64::from(strand);
-        let (mut pts, mut outs) = (Vec::new(), Vec::new());
-        for i in 0..n {
-            let t = i as f64 / (n - 1) as f64;
-            let along = unit(sub(line[(i + 1).min(n - 1)], line[i.saturating_sub(1)]));
-            let out = if ring {
-                app(&head, unit(mid[i]))
-            } else {
-                unit(sub(line[i], b.lying.lean(line[i])))
-            };
-            let side = unit(cross(along, out));
-            let e = t * turns * TAU * 0.5 + k * TAU / 3.0;
-            let q = r * h * if ring { 1.0 } else { 1.0 - 0.45 * t };
-            pts.push(add(
-                line[i],
-                add(
-                    mul(side, e.sin() * q * 0.62),
-                    mul(out, (e * 2.0).sin() * q * 0.3),
-                ),
-            ));
-            outs.push(out);
-        }
-        let thick = move |t: f64| r * h * 0.6 * if ring { 1.0 } else { 1.0 - 0.4 * t };
-        scene.lock("hair plait", b.mats.hair, &pts, &outs, thick, k + 3.0, 0.75);
-    }
-    if !ring {
-        plait_end(scene, b, line[n - 1], r);
-    }
-}
-
-/// The band at the end of a plait and the tuft below it.
-fn plait_end(scene: &mut Scene, b: &Build, end: V3, r: f64) {
-    let h = b.k.m.h;
-    let down = mul(b.up, -1.0);
-    let size = [r * h * 0.5, r * h * 0.4, r * h * 0.5];
-    scene.ball("tie", b.mats.band, end, &b.k.f.head, size, 2.0, 5.0, 8.0);
-    for i in 0..5 {
-        let n = f64::from(i);
-        let pts: Vec<V3> = [0.0, 0.5, 1.0]
-            .iter()
-            .map(|t| {
-                let aside = [(n - 2.0) * r * h * 0.16 * (1.0 + t), 0.0, 0.0];
-                add(end, add(mul(down, t * r * h * 1.8), aside))
-            })
-            .collect();
-        let outs = [[0.0, 0.0, 1.0]; 3];
-        scene.lock(
-            "hair plait",
-            b.mats.hair,
-            &pts,
-            &outs,
-            taper(r * h * 0.24),
-            n + 60.0,
-            0.5,
-        );
-    }
-}
-
-/// A knot of hair: a ball wound round with locks.
-fn knot(scene: &mut Scene, b: &Build, mat: usize, [x, y, z]: V3, r: f64) {
-    let h = b.k.m.h;
-    let head = b.k.f.head;
-    let size = [r * h * 0.86, r * h * 0.82, r * h * 0.86];
-    let middle = free(b, [x, y, z]);
-    scene.ball("hair knot", mat, middle, &head, size, 2.0, 9.0, 14.0);
-    for k in 0..7 {
-        let k = f64::from(k);
-        let (mut pts, mut outs) = (Vec::new(), Vec::new());
-        for i in 0..16 {
-            let n = f64::from(i);
-            let a = n * 0.5 + k * 0.9;
-            let lean = mix(0.35, 2.4, (k + n / 16.0) / 7.0);
-            let q = lean.sin();
-            let v = [a.cos() * q, a.sin() * q, -lean.cos()];
-            pts.push(free(
-                b,
-                [x + v[0] * r * 0.9, y + v[1] * r * 0.9, z + v[2] * r * 0.9],
-            ));
-            outs.push(app(&head, v));
-        }
-        let wide = r * h * 0.27;
-        scene.lock(
-            "hair knot",
-            b.mats.hair,
-            &pts,
-            &outs,
-            |_| wide,
-            k + 20.0,
-            0.5,
-        );
-    }
-}
-
-/// The tied forms that are laid so far.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Kind {
-    None,
-    Tail,
-    HighTail,
-    Bun,
-    LowBun,
-    HalfTail,
-    Plait,
-    Plaits,
-    Crown,
-}
-
-fn kind(cut: &Hairdo) -> Kind {
+/// Whether what is tied hangs from behind the ear over a shoulder to the front.
+fn to_front(cut: &Hairdo) -> bool {
+    let at = own(cut).at;
     match cut.tie {
-        Tie::Tail if cut.tie_at >= 30.0 => Kind::HighTail,
-        Tie::Tail => Kind::Tail,
-        Tie::Bun if cut.tie_at >= 20.0 => Kind::Bun,
-        Tie::Bun => Kind::LowBun,
-        Tie::HalfTail => Kind::HalfTail,
-        Tie::Plait => Kind::Plait,
-        Tie::Plaits => Kind::Plaits,
-        Tie::Crown => Kind::Crown,
-        _ => Kind::None,
+        Tie::SidePlait => true,
+        Tie::SideTail => at < SIDE_UNDER,
+        Tie::Plaits => at < FRONT_UNDER,
+        _ => false,
     }
+}
+
+/// Where on the head something is tied: a longitude and a latitude in degrees.
+#[derive(Clone, Copy)]
+struct At {
+    lon: f64,
+    lat: f64,
+}
+
+/// The parameters of a tied cut, held within what they may be.
+#[derive(Clone, Copy)]
+struct Own {
+    at: f64,
+    long: f64,
+    thick: f64,
+    side: f64,
+}
+
+fn own(cut: &Hairdo) -> Own {
+    let held = |x: f64, [a, b]: [f64; 2], usual: f64| {
+        if x.is_finite() {
+            clamp(x, a, b)
+        } else {
+            usual
+        }
+    };
+    Own {
+        at: held(cut.tie_at, Hairdo::TIE_AT, 6.0),
+        long: held(cut.tail, Hairdo::TAIL, 0.9),
+        thick: held(cut.thick, Hairdo::THICK, 1.0),
+        side: if cut.side < 0.0 { -1.0 } else { 1.0 },
+    }
+}
+
+/// Where the things of a cut are tied: one place, two for what comes in pairs, none for a plait round the head.
+fn places(cut: &Hairdo) -> Vec<At> {
+    let Own { at, side, .. } = own(cut);
+    // low down a pair sits behind the ears, high up at the sides of the head
+    let up = step(-10.0, 45.0, at);
+    let one = |lon: f64, lat: f64| vec![At { lon, lat }];
+    let two = |lon: f64, lat: f64| vec![At { lon, lat }, At { lon: -lon, lat }];
+    match cut.tie {
+        Tie::Tail | Tie::Bun => one(180.0, at),
+        Tie::HalfTail | Tie::HalfBun => one(180.0, at.max(10.0)),
+        Tie::Plait => one(180.0, at),
+        Tie::Tails => two(mix(132.0, 104.0, up), at),
+        Tie::Buns => two(mix(145.0, 100.0, up), at),
+        // behind and under the ear, a little higher as `tie_at` asks
+        Tie::SideTail if to_front(cut) => one(side * 128.0, -18.0 + 0.2 * (at + 25.0)),
+        Tie::SideTail => one(side * mix(128.0, 100.0, up), at),
+        Tie::SidePlait => one(side * 128.0, -18.0 + 0.2 * (at.min(SIDE_UNDER) + 25.0)),
+        Tie::Plaits => two(132.0, clamp(at, -20.0, 35.0)),
+        Tie::None | Tie::Crown => Vec::new(),
+    }
+}
+
+/// The way out of the head at a place of it.
+fn normal(p: V3) -> V3 {
+    unit([p[0] / 0.154, (p[1] - 0.1) / 0.162, (p[2] + 0.032) / 0.195])
+}
+
+/// The place on the mass of the hair at a longitude and a latitude.
+fn surface(b: &Build, cut: &Hairdo, at: At) -> V3 {
+    let p = b.skull.on(at.lon, at.lat);
+    let k = 1.0 + depth(cut, None, at.lon, at.lat).max(0.0);
+    [p[0] * k, 0.1 + (p[1] - 0.1) * k, (p[2] + 0.032) * k - 0.032]
 }
 
 /// Whether a cut is tied so high that a hat leaves no room for it.
 pub(super) fn high(cut: &Hairdo) -> bool {
-    matches!(kind(cut), Kind::Bun | Kind::HighTail | Kind::Crown)
-}
-
-/// Where hair that is combed back is gathered.
-pub(super) fn gathered(cut: &Hairdo) -> V3 {
-    match kind(cut) {
-        Kind::Tail => [0.0, 0.05, -0.5],
-        Kind::Bun => [0.0, 0.44, -0.4],
-        Kind::LowBun => [0.0, -0.13, -0.47],
-        Kind::HalfTail => [0.0, 0.2, -0.51],
-        Kind::HighTail => [0.0, 0.42, -0.43],
-        Kind::Plait => [0.0, -0.05, -0.46],
-        _ => [0.0, 0.0, -0.47],
+    let at = own(cut).at;
+    match cut.tie {
+        Tie::Crown | Tie::HalfBun => true,
+        Tie::Tail | Tie::Tails | Tie::HalfTail => at >= 30.0,
+        Tie::SideTail => at >= SIDE_UNDER,
+        Tie::Bun | Tie::Buns => at >= 20.0,
+        Tie::Plait | Tie::Plaits => at >= 30.0,
+        _ => false,
     }
 }
 
+/// Where hair that is combed back is gathered: the place on an even skull that it is tied at.
+pub(super) fn gathered(cut: &Hairdo) -> V3 {
+    let Some(at) = places(cut).first().copied() else {
+        return [0.0, 0.0, -0.47];
+    };
+    let (s, c) = (at.lat * RAD).sin_cos();
+    let y = 0.5 * s;
+    let back = (1.0 - ((y - 0.1) / 0.402).powi(2)).max(0.05).sqrt();
+    // two places are one gathering place at the back of the head
+    let lon = match cut.tie {
+        Tie::Tails | Tie::Buns | Tie::Plaits => 180.0,
+        _ => at.lon,
+    } * RAD;
+    let wide = (c * 1.15).min(1.0);
+    [
+        0.392 * lon.sin() * back * wide,
+        y,
+        -0.032 + 0.442 * lon.cos() * back,
+    ]
+}
+
+/// A band round the hair: a ring about the direction `along`, `wide` to the sides and `deep` across them.
+fn band(scene: &mut Scene, b: &Build, at: V3, along: V3, out: V3, wide: f64, deep: f64) {
+    let along = unit(along);
+    let side = unit(cross(along, out));
+    let up = unit(cross(side, along));
+    let h = b.k.m.h;
+    let sheet = Sheet::new(4.0, 12.0);
+    let start = scene.surf("tie", b.mats.band, &sheet, |v, a, _, _| {
+        let (s, c) = a.sin_cos();
+        let full = 0.82 + 0.26 * (v * PI).sin();
+        add(
+            at,
+            add(
+                mul(along, (v - 0.5) * 0.06 * h),
+                add(mul(side, s * wide * full), mul(up, c * deep * full)),
+            ),
+        )
+    });
+    face_out(scene, start, at);
+}
+
+/// Turns the slopes of a closed form away from its middle.
+fn face_out(scene: &mut Scene, start: usize, middle: V3) {
+    for vertex in &mut scene.vertices[start..] {
+        let away = sub(vertex.place(), middle);
+        if dot(vertex.slope.map(f64::from), away) < 0.0 {
+            vertex.slope = vertex.slope.map(|x| -x);
+        }
+    }
+}
+
+/// What a load on the back presses flat and keeps short: how thick and how long a tail or a plait is under it beside
+/// the usual.
+fn loaded(b: &Build) -> f64 {
+    if b.who.person.carry == Carry::None {
+        1.0
+    } else {
+        0.72
+    }
+}
+
+/// What hangs below the chin squares to the chest, though the head it is tied to is turned: a place `p` of the scene
+/// that lies at the height `y` of the head, turned back about the neck.
+fn squared(b: &Build, p: V3, y: f64) -> V3 {
+    let pivot = b.at(0.0, -0.2, -0.08);
+    let ahead = add(pivot, app(&b.k.f.head, [0.0, 0.0, 1.0]));
+    let [fx, _, fz] = sub(b.lying.local(ahead), b.lying.local(pivot));
+    let (s, c) = (-fx.atan2(fz) * step(-0.15, -0.6, y)).sin_cos();
+    let (v, up) = (sub(p, pivot), b.up);
+    let turned = add(
+        add(mul(v, c), mul(cross(up, v), s)),
+        mul(up, dot(up, v) * (1.0 - c)),
+    );
+    add(pivot, turned)
+}
+
+/// The way the middle of a tail takes from where it is tied, in head coordinates: out of the head for a short way, then
+/// down under its own weight.
+fn fall_way(b: &Build, cut: &Hairdo, at: At, long: f64, r: f64, over: bool) -> (Vec<V3>, V3) {
+    const N: usize = 14;
+    let n = normal(surface(b, cut, at));
+    // over loose hair it is tied out on top of it, so that it and its band are seen
+    let root = add(
+        surface(b, cut, at),
+        mul(n, if over { 0.9 * r } else { 0.0 }),
+    );
+    // tied on top it goes up out of the band and over in an arc
+    let top = step(45.0, 70.0, at.lat);
+    // tied high it stands off a little more before it falls; it never points out to the side
+    let rise = match cut.tie {
+        Tie::Tails | Tie::SideTail => 0.3,
+        Tie::Plait | Tie::Plaits => 0.4,
+        _ => 0.8,
+    } * step(0.0, 55.0, at.lat);
+    let mut dir = unit([n[0] * 0.35, n[1] * 0.5 + rise, n[2] - 0.35]);
+    let ds = long / (N - 1) as f64;
+    let mut p = sub(root, mul(n, 0.02));
+    let mut way = Vec::with_capacity(N);
+    let turn = 1.0 - (-ds / mix(0.11, 0.17, top)).exp();
+    for i in 0..N {
+        way.push(p);
+        dir = unit(mixv(dir, [0.0, -1.0, 0.0], turn));
+        let mut q = add(p, mul(dir, ds));
+        // its middle is half its thickness from the head; near the root it is still coming out of the hair
+        let clear = 1.04 + mix(1.9, 1.3, top) * r * step(0.0, 0.14, ds * (i + 1) as f64);
+        q = outside(&b.skull, q, clear);
+        // beside the ear it keeps behind it
+        if q[0].abs() > 0.22 && q[1] < 0.2 && q[1] > -0.32 {
+            let behind = -0.13 - r;
+            q[2] = q[2].min(mix(q[2], behind, step(0.22, 0.32, q[0].abs())));
+        }
+        // over loose hair it lies on top of it, not in it
+        if over && q[1] < 0.15 {
+            let floor = -0.6 - 1.3 * r - cut.wave.max(0.0);
+            q[2] = q[2].min(mix(q[2], floor, step(0.15, -0.15, q[1])));
+        }
+        p = q;
+    }
+    (way, n)
+}
+
+/// The outward direction of a body that hangs along `way`: up where it leaves the head, away from the neck below.
+fn outs_of(way: &[V3], n: V3) -> Vec<V3> {
+    let radial = unit([n[0], 0.0, n[2] - 0.001]);
+    (0..way.len())
+        .map(|i| {
+            let last = way.len() - 1;
+            let dir = unit(sub(way[(i + 1).min(last)], way[i.saturating_sub(1)]));
+            let down = dir[1].abs();
+            let wanted = unit(mixv([0.0, 1.0, 0.0], radial, down * down));
+            unit(sub(wanted, mul(dir, dot(wanted, dir))))
+        })
+        .collect()
+}
+
+/// The body of a tail: a full round mass along its way, narrower where it is tied, with a short taper to a closed end.
+fn body(scene: &mut Scene, b: &Build, path: &[V3], ways: &[V3], [wide, root]: [f64; 2], id: f64) {
+    let rows = path.len();
+    let h = b.k.m.h;
+    let frame = |r: usize| {
+        let along = unit(sub(path[(r + 1).min(rows - 1)], path[r.saturating_sub(1)]));
+        let side = unit(cross(along, ways[r]));
+        [side, unit(cross(side, along))]
+    };
+    let width = |v: f64| {
+        if v > 0.999 {
+            0.0
+        } else {
+            wide * mix(root, 1.0, step(0.0, 0.3, v)) * (1.0 - 0.38 * step(0.7, 1.0, v))
+        }
+    };
+    let sheet = Sheet {
+        rows_at: Some((0..rows).map(|r| r as f64 / (rows - 1) as f64).collect()),
+        ..Sheet::new(0.0, 9.0)
+    };
+    let start = scene.surf("hair tail", b.mats.mane, &sheet, |v, a, r, _| {
+        let [side, out] = frame(r);
+        let (s, c) = a.sin_cos();
+        // two soft folds along it, so that it is no smooth pipe
+        let k = width(v) * (1.0 + 0.09 * (3.0 * a + 4.0 * v).sin());
+        add(path[r], add(mul(side, s * k), mul(out, c * k * 0.82)))
+    });
+    let across = TAU * wide / (BUNDLE * h);
+    let cols = (scene.vertices.len() - start) / rows;
+    for (i, vertex) in scene.vertices[start..].iter_mut().enumerate() {
+        let (r, c) = (i / cols, i % cols);
+        let [_, out] = frame(r);
+        let middle = path[r];
+        let mut slope = vertex.slope.map(f64::from);
+        if dot(slope, sub(vertex.place(), middle)) < 0.0 {
+            slope = mul(slope, -1.0);
+        }
+        // it takes some of the light as one with the head it hangs from
+        vertex.slope = unit(mixv(slope, out, 0.25)).map(|x| x as f32);
+        let u = id * 64.0 + c as f64 / (cols - 1) as f64 * across;
+        vertex.on = [u as f32, (r as f64 / (rows - 1) as f64) as f32];
+    }
+}
+
+/// A tail of hair: one full body from where it is tied, which parts into two points at its end.
+fn tail(scene: &mut Scene, b: &Build, cut: &Hairdo, at: At, over: bool, seed: f64) {
+    let Own {
+        long, thick, side, ..
+    } = own(cut);
+    let h = b.k.m.h;
+    let long = long * loaded(b);
+    // a short tail is no thick brush
+    let r = 0.104 * thick * mix(0.7, 1.0, step(0.1, 0.7, long)) * loaded(b);
+    let front = to_front(cut);
+    let top = if front { 0.0 } else { step(45.0, 70.0, at.lat) };
+    let (way, n) = if front {
+        (front_way(b, cut, at, long, r), normal(surface(b, cut, at)))
+    } else {
+        fall_way(b, cut, at, long, r, over)
+    };
+    let outs = outs_of(&way, n);
+    let pts: Vec<V3> = way.iter().map(|p| squared(b, free(b, *p), p[1])).collect();
+    let outs: Vec<V3> = outs.iter().map(|u| app(&b.k.f.head, *u)).collect();
+    let fall = Fall {
+        gap: r * h * 0.95 + 0.006,
+        part: 0.0,
+    };
+    let [path, ways] = if front {
+        let pressed = pts.iter().map(|p| b.lying.press(*p, fall.gap)).collect();
+        [pressed, outs]
+    } else {
+        b.lying.hang(&pts, &outs, fall)
+    };
+    let count = 16;
+    // evening the way out may not cut into a shoulder
+    let path: Vec<V3> = smooth_path(&path, count)
+        .into_iter()
+        .map(|p| b.lying.press(p, r * h * 0.85))
+        .collect();
+    let ways: Vec<V3> = (0..count)
+        .map(|i| {
+            let x = i as f64 / (count - 1) as f64 * (ways.len() - 1) as f64;
+            let k = (x as usize).min(ways.len() - 2);
+            unit(mixv(ways[k], ways[k + 1], x - k as f64))
+        })
+        .collect();
+    // on top of the head it is drawn in tighter by its band
+    let narrow = mix(0.76, 0.55, top);
+    body(scene, b, &path, &ways, [r * h, narrow], seed);
+    // the end parts: two points that begin inside it and go a little aside
+    for (j, aside) in [-1.0, 1.0].into_iter().enumerate() {
+        let from = 10;
+        let lock: Vec<V3> = (from..count)
+            .map(|k| {
+                let along = unit(sub(path[(k + 1).min(count - 1)], path[k - 1]));
+                let across = unit(cross(along, ways[k]));
+                let t = (k - from) as f64 / (count - 1 - from) as f64;
+                let p = add(
+                    path[k],
+                    mul(across, aside * side * r * h * (0.25 + 0.22 * t)),
+                );
+                // the one goes further than the other
+                add(p, mul(along, t * r * h * (0.2 + 0.3 * j as f64)))
+            })
+            .collect();
+        let shape = Shape {
+            wide: r * h * 0.5,
+            head: h,
+            thick: 0.7,
+            blunt: 0.0,
+            merged: 0.25,
+            id: seed + 1.0 + j as f64,
+            kind: 0.0,
+        };
+        let lock: Vec<V3> = lock
+            .iter()
+            .zip(&ways[from..])
+            .map(|(p, out)| sub(*p, mul(*out, r * h * 0.3)))
+            .collect();
+        clump(scene, "hair tail", b.mats.mane, &lock, &ways[from..], shape);
+    }
+    let root = if over { 1.15 } else { mix(0.9, 0.7, top) } * r * h;
+    band(
+        scene,
+        b,
+        path[1],
+        sub(path[2], path[0]),
+        ways[1],
+        root,
+        root * 0.86,
+    );
+}
+
+/// A knot of hair: a full round mass with the hair wound round it from its crown, sunk into the mass on the head.
+fn knot(scene: &mut Scene, b: &Build, cut: &Hairdo, at: At, size: f64) {
+    let Own { thick, side, .. } = own(cut);
+    let h = b.k.m.h;
+    let r = size * thick.powf(0.75);
+    let root = surface(b, cut, at);
+    let n = normal(root);
+    let middle = add(root, mul(n, r * 0.45));
+    let e1 = unit(cross([side, 0.0, 0.0], n));
+    let e1 = mul(e1, side);
+    let e2 = cross(n, e1);
+    let rows = 11.0;
+    let cols = 26.0;
+    let sheet = Sheet {
+        v: [0.0, 0.78],
+        ..Sheet::new(rows, cols)
+    };
+    // two coils that go round the knot from its crown to its foot
+    let coil = |v: f64, a: f64| 2.0 * side * a - v * 13.0;
+    let start = scene.surf("hair knot", b.mats.mane, &sheet, |v, a, _, _| {
+        let (s, c) = (v * PI).sin_cos();
+        let groove = (0.5 + 0.5 * coil(v, a).cos()).powi(3);
+        let k = r * (1.04 - 0.17 * groove * step(0.02, 0.2, v));
+        let (sa, ca) = a.sin_cos();
+        let p = add(
+            middle,
+            add(
+                mul(n, c * k * 0.82),
+                add(mul(e1, ca * s * k), mul(e2, sa * s * k)),
+            ),
+        );
+        free(b, p)
+    });
+    let centre = free(b, middle);
+    face_out_soft(scene, start, centre);
+    for vertex in &mut scene.vertices[start..] {
+        let [a, v] = vertex.on.map(f64::from);
+        let phase = coil(v, a * RAD);
+        // across the coil the strands are counted; along it the share of the way round
+        let u = phase * r / BUNDLE / 4.0 + 7.0;
+        vertex.on = [u as f32, (PLAIN + (a + 180.0) / 360.0) as f32];
+    }
+    let base = free(b, add(root, mul(n, r * 0.12)));
+    let out = app(&b.k.f.head, e2);
+    let along = app(&b.k.f.head, n);
+    if cut.tie != Tie::HalfBun {
+        band(scene, b, base, along, out, r * h * 0.9, r * h * 0.9);
+    }
+}
+
+/// Turns slopes that point into a form outward again, where the grid's own sense is the other way round.
+fn face_out_soft(scene: &mut Scene, start: usize, middle: V3) {
+    let turned = scene.vertices[start..]
+        .iter()
+        .map(|v| dot(v.slope.map(f64::from), sub(v.place(), middle)))
+        .sum::<f64>()
+        < 0.0;
+    if turned {
+        for vertex in &mut scene.vertices[start..] {
+            vertex.slope = vertex.slope.map(|x| -x);
+        }
+    }
+}
+
+/// One link of a plait: a full pointed lobe that goes down and across, from one edge to the middle.
+struct Link {
+    at: V3,
+    long: V3,
+    wide: V3,
+    deep: V3,
+    size: [f64; 3],
+    id: f64,
+}
+
+fn link(scene: &mut Scene, mat: usize, link: &Link) {
+    let sheet = Sheet::new(5.0, 6.0);
+    let [l, w, d] = link.size;
+    let start = scene.surf("hair plait", mat, &sheet, |v, a, _, _| {
+        let (s, c) = (v * PI).sin_cos();
+        // full in its upper half, drawn to a point below
+        let s = s * (1.0 - 0.25 * step(0.55, 1.0, v));
+        let (sa, ca) = a.sin_cos();
+        add(
+            link.at,
+            add(
+                mul(link.long, -c * l),
+                add(mul(link.wide, sa * s * w), mul(link.deep, ca * s * d)),
+            ),
+        )
+    });
+    face_out_soft(scene, start, link.at);
+    for vertex in &mut scene.vertices[start..] {
+        let [a, v] = vertex.on.map(f64::from);
+        let u = link.id * 17.0 + (a + 180.0) / 360.0 * 6.0;
+        vertex.on = [u as f32, (0.04 + 0.92 * v) as f32];
+    }
+}
+
+/// A plait along a path; `ring`: it goes round the head instead of hanging. `r` is half its width in head heights,
+/// `turns` how often its strands change over along it: it has four links to a turn.
+pub fn plait(scene: &mut Scene, b: &Build, path: &[V3], r: f64, turns: f64, ring: bool) {
+    braid(scene, b, path, r, turns, ring, Lies::Free);
+}
+
+/// How a plait that hangs meets the body.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Lies {
+    /// As it falls, and it follows the head.
+    Free,
+    /// Down the back: it squares to the chest.
+    Back,
+    /// To the front: it squares to the chest and keeps to its way over the shoulder.
+    Front,
+}
+
+/// The same, met with the body as told.
+fn braid(scene: &mut Scene, b: &Build, path: &[V3], r: f64, turns: f64, ring: bool, lies: Lies) {
+    let n = ((turns * 4.0).round() as usize).clamp(3, 44);
+    let mid = smooth_path(path, n + 1);
+    let (h, head) = (b.k.m.h, b.k.f.head);
+    let line: Vec<V3> = if ring {
+        mid.iter().map(|p| place(b, *p)).collect()
+    } else {
+        let pts: Vec<V3> = mid
+            .iter()
+            .map(|p| {
+                let at = free(b, *p);
+                if lies != Lies::Free {
+                    squared(b, at, p[1])
+                } else {
+                    at
+                }
+            })
+            .collect();
+        let outs: Vec<V3> = mid.iter().map(|p| app(&head, normal(*p))).collect();
+        let fall = Fall {
+            gap: r * h * 0.85 + 0.006,
+            part: 0.0,
+        };
+        let laid = if lies == Lies::Front {
+            pts.iter().map(|p| b.lying.press(*p, fall.gap)).collect()
+        } else {
+            let [laid, _] = b.lying.hang(&pts, &outs, fall);
+            laid
+        };
+        smooth_path(&laid, n + 1)
+            .into_iter()
+            .map(|p| b.lying.press(p, r * h * 0.8))
+            .collect()
+    };
+    let last = line.len() - 1;
+    let long: f64 = (1..=last).map(|i| len(sub(line[i], line[i - 1]))).sum();
+    let gap = long / n as f64;
+    for i in 0..n {
+        let t = i as f64 / n as f64;
+        let along = unit(sub(line[i + 1], line[i]));
+        let at = mixv(line[i], line[i + 1], 0.5);
+        let out = if ring {
+            app(&head, normal(mid[i]))
+        } else {
+            let lean = unit(sub(at, b.lying.lean(at)));
+            // where it leaves the head, it faces out of the head
+            unit(mixv(app(&head, normal(mid[i])), lean, step(0.0, 0.3, t)))
+        };
+        let side = unit(cross(along, out));
+        let out = unit(cross(side, along));
+        let s = if i % 2 == 0 { 1.0 } else { -1.0 };
+        let q = r * h * if ring { 1.0 } else { 1.0 - 0.22 * t };
+        let lean = unit(add(along, mul(side, -s * 0.85)));
+        let cross_way = unit(cross(out, lean));
+        let size = [(gap * 1.55).max(q * 1.1), q * 0.74, q * 0.64];
+        link(
+            scene,
+            b.mats.mane,
+            &Link {
+                at: add(at, add(mul(side, s * q * 0.3), mul(out, q * 0.1))),
+                long: lean,
+                wide: cross_way,
+                deep: out,
+                size,
+                id: i as f64,
+            },
+        );
+    }
+    if !ring {
+        let along = unit(sub(line[last], line[last - 1]));
+        plait_end(scene, b, line[last], along, r);
+    }
+}
+
+/// The band at the end of a plait and the tuft below it.
+fn plait_end(scene: &mut Scene, b: &Build, end: V3, along: V3, r: f64) {
+    let h = b.k.m.h;
+    let out = unit(sub(end, b.lying.lean(end)));
+    let q = r * h * 0.65;
+    band(scene, b, end, along, out, q * 0.62, q * 0.55);
+    let pts: Vec<V3> = [0.0, 0.3, 0.65, 1.0]
+        .iter()
+        .map(|t| {
+            let down = add(mul(along, 1.0 - 0.6 * t), mul(b.up, -0.6 * t));
+            b.lying
+                .press(add(end, mul(unit(down), t * r * h * 2.1)), 0.006)
+        })
+        .collect();
+    let outs = [out; 4];
+    let shape = Shape {
+        wide: r * h * 0.62,
+        head: h,
+        thick: 0.6,
+        blunt: 0.0,
+        merged: 0.2,
+        id: 77.0,
+        kind: PLAIN,
+    };
+    clump(scene, "hair plait", b.mats.mane, &pts, &outs, shape);
+}
+
+/// A path as far as `long` from its first point; past its last point it goes on straight down.
+fn as_far(points: &[V3], long: f64) -> Vec<V3> {
+    let mut out = vec![points[0]];
+    let mut left = long;
+    for pair in points.windows(2) {
+        let d = len(sub(pair[1], pair[0]));
+        if d >= left {
+            out.push(mixv(pair[0], pair[1], left / d.max(1e-9)));
+            return out;
+        }
+        left -= d;
+        out.push(pair[1]);
+    }
+    let end = points[points.len() - 1];
+    out.push([end[0], end[1] - left, end[2]]);
+    out
+}
+
+/// The way to the front, in head coordinates: from behind and under the ear down against the neck, over the shoulder
+/// and down the chest.
+fn front_way(b: &Build, cut: &Hairdo, at: At, long: f64, r: f64) -> Vec<V3> {
+    let root = surface(b, cut, at);
+    let start = add(root, mul(normal(root), 0.015));
+    let s = if at.lon >= 0.0 { 1.0 } else { -1.0 };
+    let beside = 0.17 + 0.7 * r;
+    let way = [
+        start,
+        [s * (beside + 0.02), start[1] - 0.17, start[2] + 0.1],
+        [s * beside, -0.48, 0.08],
+        [s * 0.23, -0.67, 0.27],
+        [s * 0.19, -0.95, 0.42],
+        [s * 0.16, -1.5, 0.42],
+    ];
+    // nowhere nearer to the head and the neck than half its thickness
+    let way: Vec<V3> = smooth_path(&way, 16)
+        .into_iter()
+        .enumerate()
+        .map(|(i, p)| {
+            if i == 0 {
+                p
+            } else {
+                outside(&b.skull, p, 1.06 + r)
+            }
+        })
+        .collect();
+    as_far(&way, long)
+}
+
+/// The plaits that hang. Down the back a plait falls by the same weight as a tail (`fall_way`); to the front it goes
+/// from behind the ear down over the shoulder.
+fn hanging_plait(scene: &mut Scene, b: &Build, cut: &Hairdo, at: At, r: f64, most: f64) {
+    let long = own(cut).long * loaded(b);
+    let front = to_front(cut);
+    let way = if front {
+        front_way(b, cut, at, long, r)
+    } else {
+        fall_way(b, cut, at, long, r, false).0
+    };
+    // no more links than the plaits of one head may cost
+    let turns = (long / (r * 0.95)).min(most) / 4.0;
+    let lies = if front { Lies::Front } else { Lies::Back };
+    braid(scene, b, &way, r * loaded(b), turns, false, lies);
+}
+
 /// Lays what a cut is tied into.
-pub(super) fn tie_up(scene: &mut Scene, b: &Build, cut: &Hairdo, knot_mat: usize) {
-    match kind(cut) {
-        Kind::None => {}
-        Kind::Tail => {
-            tail(
-                scene,
-                b,
-                &[
-                    [0.0, 0.05, -0.48],
-                    [0.0, -0.02, -0.62],
-                    [0.0, -0.38, -0.66],
-                    [0.0, -0.85, -0.6],
-                ],
-                0.085,
-                16,
-            );
-            tie(scene, b, [0.0, 0.05, -0.5], 0.06);
-        }
-        Kind::Bun => knot(scene, b, knot_mat, [0.0, 0.44, -0.4], 0.17),
-        Kind::LowBun => knot(scene, b, knot_mat, [0.0, -0.13, -0.47], 0.14),
-        Kind::HalfTail => {
-            tail(
-                scene,
-                b,
-                &[
-                    [0.0, 0.2, -0.49],
-                    [0.0, 0.12, -0.6],
-                    [0.0, -0.25, -0.6],
-                    [0.0, -0.65, -0.57],
-                ],
-                0.06,
-                10,
-            );
-            tie(scene, b, [0.0, 0.2, -0.51], 0.055);
-        }
-        Kind::HighTail => {
-            tail(
-                scene,
-                b,
-                &[
-                    [0.0, 0.4, -0.4],
-                    [0.0, 0.56, -0.56],
-                    [0.0, 0.32, -0.8],
-                    [0.0, -0.15, -0.8],
-                    [0.0, -0.6, -0.7],
-                ],
-                0.1,
-                20,
-            );
-            tie(scene, b, [0.0, 0.42, -0.43], 0.07);
-        }
-        Kind::Plait => {
-            let path = [
-                [0.0, -0.05, -0.46],
-                [0.0, -0.35, -0.55],
-                [0.0, -0.85, -0.56],
-                [0.0, -1.4, -0.52],
-            ];
-            plait(scene, b, &path, 0.085, 5.5, false);
-        }
-        Kind::Plaits => {
-            for s in [-1.0, 1.0] {
-                let path = [
-                    [s * 0.37, -0.1, -0.08],
-                    [s * 0.43, -0.4, 0.02],
-                    [s * 0.42, -0.8, 0.22],
-                    [s * 0.38, -1.2, 0.36],
-                ];
-                plait(scene, b, &path, 0.07, 5.0, false);
+pub(super) fn tie_up(scene: &mut Scene, b: &Build, cut: &Hairdo, _knot_mat: usize) {
+    let Own { at, thick, .. } = own(cut);
+    let places = places(cut);
+    match cut.tie {
+        Tie::None => {}
+        Tie::Tail | Tie::SideTail => tail(scene, b, cut, places[0], false, 40.0),
+        Tie::Tails => {
+            let pair = Hairdo {
+                thick: thick * 0.88,
+                ..*cut
+            };
+            for (i, p) in places.into_iter().enumerate() {
+                tail(scene, b, &pair, p, false, 40.0 + 8.0 * i as f64);
             }
         }
-        Kind::Crown => {
-            let path: Vec<V3> = (0..17)
+        Tie::HalfTail => tail(scene, b, cut, places[0], true, 40.0),
+        Tie::Bun => knot(scene, b, cut, places[0], 0.165),
+        Tie::Buns => {
+            for p in places {
+                knot(scene, b, cut, p, 0.125);
+            }
+        }
+        Tie::HalfBun => knot(scene, b, cut, places[0], 0.155),
+        Tie::Plait | Tie::SidePlait => hanging_plait(scene, b, cut, places[0], 0.092 * thick, 28.0),
+        Tie::Plaits => {
+            for p in places {
+                hanging_plait(scene, b, cut, p, 0.076 * thick, 13.0);
+            }
+        }
+        Tie::Crown => {
+            let lat = clamp(at, 25.0, 60.0);
+            let path: Vec<V3> = (0..25)
                 .map(|i| {
-                    let a = -180.0 + f64::from(i) * 22.5;
-                    mul(b.skull.on(a, 44.0 + 7.0 * (a * RAD).cos()), 1.13)
+                    let a = -180.0 + f64::from(i) * 15.0;
+                    mul(b.skull.on(a, lat + 7.0 * (a * RAD).cos()), 1.12)
                 })
                 .collect();
-            plait(scene, b, &path, 0.062, 11.0, true);
+            // round the head: as many links as its length takes
+            let long: f64 = path.windows(2).map(|p| len(sub(p[1], p[0]))).sum();
+            let r = 0.062 * thick;
+            plait(scene, b, &path, r, long / (r * 1.3) / 4.0, true);
         }
     }
 }

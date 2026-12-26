@@ -13,15 +13,18 @@ pub const COIL: f64 = 6.0;
 pub const BRISTLE: f64 = 8.0;
 /// As `COIL`, in large loose curls.
 pub const CURL: f64 = 10.0;
+/// Long hair that hangs: strands as `PLAIN`, and the light lies on its fall twice, as on hair in pictures since two
+/// shifted highlights became the custom: a broad band under the head and a fainter one toward the ends.
+pub const LONG: f64 = 12.0;
 /// So many bundles the share from 0 to 1 of a `COIL` or `BRISTLE` mass is long.
-pub const SPAN: f64 = 92.0;
+pub const SPAN: f64 = 180.0;
 
 /// The strands painted on a mass of hair. `u`: bundles across the flow; `v`: the share along it from the root, with
 /// `CAP` or `PLAIN` added.
 pub fn streaks(u: f64, v: f64, hit: &mut Hit) {
     let kind = (v / 2.0).floor();
     let t = v - kind * 2.0;
-    if kind >= 3.0 {
+    if (3.0..6.0).contains(&kind) {
         let at = [u, (t - 0.5) * SPAN];
         hit.light = if kind == 3.0 {
             coils(at, 2.3)
@@ -38,13 +41,17 @@ pub fn streaks(u: f64, v: f64, hit: &mut Hit) {
     let fine = noise(w * 1.7, t * 2.3 + 9.0) - 0.5;
     let band = if kind == 2.0 {
         0.0
+    } else if kind == 6.0 {
+        let lie = (noise(w * 0.8, 5.0) - 0.5) * 0.14;
+        let shine = 0.5 + 0.9 * noise(w * 1.1, 17.0);
+        (0.6 * bump(t - 0.38 - lie, 0.13) + 0.35 * bump(t - 0.78 - 1.4 * lie, 0.1)) * shine
     } else {
         // the band of light lies across the flow, a little higher on one bundle than on the next
         let at = if kind == 1.0 { 0.3 } else { 0.36 } + (noise(w * 0.8, 5.0) - 0.5) * 0.16;
         bump(t - at, if kind == 1.0 { 0.075 } else { 0.12 }) * (0.55 + 0.9 * noise(w * 1.1, 17.0))
     };
     // where it leaves the head it lies in its own shade
-    let root = if kind == 2.0 {
+    let root = if kind == 2.0 || kind == 6.0 {
         0.0
     } else {
         1.0 - step(0.0, 0.12, t)

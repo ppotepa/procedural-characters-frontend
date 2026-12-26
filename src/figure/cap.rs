@@ -100,12 +100,13 @@ pub(super) fn depth(cut: &Hairdo, cover: Option<Hairline>, lon: f64, lat: f64) -
     }
     let covered = cover.is_some();
     let long = cut.length(d, lat);
-    let stand = if covered {
+    let patch = tufted(cut, lat);
+    let stand = if covered || patch {
         0.0
     } else {
         clamp(cut.stand, 0.0, 1.0)
     };
-    let off = mix(lying(cut, covered, long, lat), upright(long), stand).max(0.012);
+    let off = thickness(cut, covered, d, lat);
     let u = way(lon, lat);
     let mut out = off;
     let points = stand * spiky(cut);
@@ -118,18 +119,44 @@ pub(super) fn depth(cut: &Hairdo, cover: Option<Hairline>, lon: f64, lat: f64) -
         let amp = curl.powf(0.6) * (0.1 + 0.1 * off.min(0.7)) * step(0.02, 0.1, long);
         out += amp * (lumps(u, size) - 0.6) * if covered { 0.3 } else { 1.0 };
     }
-    // a razor leaves a ledge as thick as the hair, a hairline that grew a soft rise, and hair on end a round side
-    let shaven = cut.shave != Shave::None && edge < rooted(cut, d, lat) - 0.5;
-    let rise = if shaven {
-        1.0
+    // over the brow hair begins on the skin and swells behind: the thicker the mass, the longer it takes to get there
+    let swell = 7.0 + 100.0 * (off - 0.09).max(0.0) * (1.0 - step(60.0, 100.0, d));
+    let grown = mix(
+        step(0.0, swell, edge),
+        rounded(edge / (7.0 + 24.0 * off)),
+        stand,
+    );
+    // to the line of a razor the mass thins to nothing over two or three cells, so that its edge lies on the skin; a
+    // tuft is a round patch with a thickness of its own
+    let rise = if patch {
+        rounded(edge / 15.0)
+    } else if cut.shave == Shave::None {
+        grown
     } else {
-        mix(
-            step(0.0, 7.0, edge),
-            rounded(edge / (7.0 + 24.0 * off)),
-            stand,
-        )
+        let razor = step(0.0, 7.0, rooted(cut, d, lat) - edge);
+        mix(grown, step(0.0, 6.0 + 28.0 * off.min(0.4), edge), razor)
     };
     -0.002 + (out.max(0.01) + 0.002) * rise
+}
+
+/// Whether a place is of the tuft that a shaven head has left over its brow.
+fn tufted(cut: &Hairdo, lat: f64) -> bool {
+    cut.shave == Shave::Tuft && lat > 40.0
+}
+
+/// How thick the mass is where no edge is near.
+fn thickness(cut: &Hairdo, covered: bool, d: f64, lat: f64) -> f64 {
+    let long = cut.length(d, lat);
+    // a tuft sits on the skin however it stands, as thick as it is long, and never a block
+    if tufted(cut, lat) {
+        return (0.55 * upright(long)).clamp(0.03, 0.14) * if covered { 0.3 } else { 1.0 };
+    }
+    let stand = if covered {
+        0.0
+    } else {
+        clamp(cut.stand, 0.0, 1.0)
+    };
+    mix(lying(cut, covered, long, lat), upright(long), stand).max(0.012)
 }
 
 /// The latitude of every point of the grid, and whether it was moved onto the line of a shave: the point of each
@@ -188,22 +215,32 @@ fn grain(cut: &Hairdo) -> Option<f64> {
     }
 }
 
-/// A place on the head as `COIL`, `CURL` and `BRISTLE` are painted: laid out flat from the crown.
-fn around(u: V3, kind: f64) -> [f64; 2] {
+/// A place on the head as `COIL`, `CURL` and `BRISTLE` are painted: laid out flat from the crown, on a head as large as
+/// the mass is `thick`. Where the mass goes down to its edge (`drop` under its full thickness) the way goes on, so that
+/// the paint is not drawn out into streaks there.
+fn around(u: V3, thick: f64, drop: f64, kind: f64) -> [f64; 2] {
     let from = clamp(u[1], -1.0, 1.0).acos();
+    // under the widest of the head the circles close again: the way grows there as the circles need it, or the paint
+    // would be drawn out from the crown in streaks
+    let flat = if from < 1.0 {
+        from
+    } else {
+        ((from.min(2.5) / 2.0).tan() / 0.5_f64.tan()).powf(0.75)
+    };
+    let far = 0.4 * (flat * (1.0 + 0.45 * thick.max(0.0)) + 0.9 * drop.max(0.0)) / BUNDLE;
     let turn = u[0].atan2(u[2]);
-    let unit_long = 0.4 / BUNDLE;
     [
-        from * turn.sin() * unit_long,
-        kind + clamp(0.5 + from * turn.cos() * unit_long / SPAN, 0.0, 1.0),
+        far * turn.sin(),
+        kind + clamp(0.5 + far * turn.cos() / SPAN, 0.0, 1.0),
     ]
 }
 
 /// Where a place of the cap lies in the flow of the hair: the bundle it belongs to, counted across the flow, and the
 /// share of its way from the root. Along the back of the head, where the sheet is sewn, the count does not break.
-fn cap_on(cut: &Hairdo, p: V3, lon: f64, lat: f64) -> [f64; 2] {
+fn cap_on(cut: &Hairdo, p: V3, lon: f64, lat: f64, deep: f64) -> [f64; 2] {
     if let Some(kind) = grain(cut) {
-        return around(way(lon, lat), kind);
+        let thick = thickness(cut, false, lon.abs(), lat);
+        return around(way(lon, lat), thick, thick - deep, kind);
     }
     // a parting at the right is the mirror image of one at the left
     let mirror = if cut.run == Run::Side && cut.side < 0.0 {
@@ -327,8 +364,34 @@ pub(super) fn mass(scene: &mut Scene, b: &Build, cut: &Hairdo, hat: &Covered) {
     });
     for r in 0..skull.ys.len() {
         for c in 0..nc {
-            let on = cap_on(cut, skull.point(r, c), skull.lons[c], at[r * nc + c].0);
-            scene.vertices[start + r * nc + c].on = on.map(|x| x as f32);
+            let (lat, edge) = at[r * nc + c];
+            let deep = if edge {
+                0.0
+            } else {
+                depth(cut, hat.cover, skull.lons[c], lat)
+            };
+            let on = cap_on(cut, skull.point(r, c), skull.lons[c], lat, deep);
+            let vertex = &mut scene.vertices[start + r * nc + c];
+            vertex.on = on.map(|x| x as f32);
+            // where a razor has cut, the thinning edge faces down: lit by itself it would draw a dark line, so it takes
+            // the light as one with the head
+            if cut.shave != Shave::None && hat.cover.is_none() {
+                let d = skull.lons[c].abs();
+                let grown = inside(cut, d, lat);
+                let near = 0.85
+                    * (1.0 - step(5.0, 24.0, grown))
+                    * step(0.0, 7.0, rooted(cut, d, lat) - grown);
+                if near > 0.0 {
+                    let out = app(&b.k.f.head, unit(sub(skull.point(r, c), MIDDLE)));
+                    let slope = vertex.slope.map(f64::from);
+                    let out = if dot(slope, out) < 0.0 {
+                        mul(out, -1.0)
+                    } else {
+                        out
+                    };
+                    vertex.slope = unit(mixv(slope, out, near)).map(|x| x as f32);
+                }
+            }
         }
     }
 }
@@ -379,7 +442,10 @@ fn strip(scene: &mut Scene, b: &Build, cut: &Hairdo) {
             }
             let wall = (1.0 - x.powi(4)).max(0.0).sqrt();
             let p = add(base, mul(middle, 0.4 * high * ends * wall - 0.002));
-            let on = grain.map_or_else(|| [x * half / BUNDLE, CAP + along], |kind| around(u, kind));
+            let on = grain.map_or_else(
+                || [x * half / BUNDLE, CAP + along],
+                |kind| around(u, even, 0.0, kind),
+            );
             places.push((p, u, on));
         }
     }

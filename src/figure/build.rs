@@ -25,8 +25,6 @@ pub fn blend(a: Rgb, b: Rgb, t: f64) -> Rgb {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Mats {
     pub skin: usize,
-    /// Hair that is plaited or wound, with the strands of a lock drawn on it.
-    pub hair: usize,
     /// Hair and beard as masses, with their strands painted along the flow.
     pub mane: usize,
     pub beard: usize,
@@ -99,18 +97,14 @@ impl<'a> Build<'a> {
             Box::new(|u, v, hit| hit.light += (noise(u * 0.05, v * 12.0) - 0.5) * 0.07);
         let mats = Mats {
             skin: scene.material(colors.skin.map(f64::from), Stuff::Skin, Some(skin)),
-            hair: scene.material(
-                colors.hair.map(f64::from),
-                Stuff::Hair,
-                Some(Box::new(hair::lock_grain)),
-            ),
             mane: scene.material(
                 colors.hair.map(f64::from),
                 Stuff::Hair,
                 Some(Box::new(clump::streaks)),
             ),
             beard: scene.material(
-                blend(colors.hair, [0x6a, 0x3a, 0x1c], 0.12).map(f64::from),
+                // a beard is a little warmer than the hair of the head, until it greys
+                blend(colors.hair, [0x6a, 0x3a, 0x1c], 0.12 * (1.0 - grey)).map(f64::from),
                 Stuff::Hair,
                 Some(Box::new(clump::streaks)),
             ),
