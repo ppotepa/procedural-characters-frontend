@@ -8,6 +8,7 @@ use super::hats::{self, Covered};
 use super::math::{
     add, app, bump, clamp, cross, dot, hash, len, mix, mixv, mul, noise, step, sub, unit, RAD, V3,
 };
+use super::person::Hat;
 use super::scalp::{inside_at, natural, rooted};
 use super::scene::{Scene, Sheet, Stuff};
 use super::ties::gathered;
@@ -150,6 +151,25 @@ fn cones(scene: &mut Scene, b: &Build, cut: &Hairdo) {
     }
 }
 
+/// The longest straight hair that stands on end as it is, in head heights.
+const TALL: f64 = 0.22;
+
+/// Where a place of a mass of long hair on end falls to: its top swept back and a little down, its sides leaning out,
+/// the more the longer the hair is and the higher on the head it grows. The outline is a swept-up mane, not a ball.
+fn mane(cut: &Hairdo, p: V3, lon: f64, lat: f64, deep: f64) -> V3 {
+    let over = clamp((cut.length(lon.abs(), lat) - TALL) / 0.5, 0.0, 1.0);
+    let far = over * clamp(cut.stand, 0.0, 1.0).powi(2) * clamp(deep / 0.3, 0.0, 1.0);
+    if far <= 0.0 || cut.curl > CURLED {
+        return p;
+    }
+    let high = step(-10.0, 70.0, lat);
+    let aside = (lon * RAD).sin() * (1.0 - high);
+    add(
+        p,
+        [0.07 * aside * far, -0.06 * high * far, -0.2 * high * far],
+    )
+}
+
 /// How far points stand out of hair on end.
 fn spiky(cut: &Hairdo) -> f64 {
     step(0.35, 1.2, cut.messy) * (1.0 - clamp(cut.curl, 0.0, 1.0))
@@ -252,7 +272,13 @@ fn thickness(cut: &Hairdo, covered: bool, d: f64, lat: f64) -> f64 {
         clamp(cut.stand, 0.0, 1.0)
     };
     // half brushed up, hair leans: it stands off the head far less than all of it on end would
-    mix(lying(cut, covered, long, lat), upright(long), stand * stand).max(0.012)
+    // straight hair stands as tall as it is long only so far: longer, it falls over under its weight (`mane`)
+    let tall = if cut.curl <= CURLED {
+        long.min(TALL)
+    } else {
+        long
+    };
+    mix(lying(cut, covered, long, lat), upright(tall), stand * stand).max(0.012)
 }
 
 /// The latitude of every point of the grid, and whether it was moved onto the line of a shave: the point of each
@@ -505,6 +531,11 @@ pub(super) fn mass(scene: &mut Scene, b: &Build, cut: &Hairdo, hat: &Covered) {
             let to = levelled(b, cut, lon, lat, top);
             p = mixv(p, to, w);
         }
+        match hat.cover {
+            Some(cover) => p = under_hat(b, p, cover, b.who.person.hat),
+            None if !edge => p = mane(cut, p, lon, lat, deep),
+            None => {}
+        }
         free(b, if bound { tied(b, p) } else { p })
     });
     for r in 0..skull.ys.len() {
@@ -543,6 +574,31 @@ pub(super) fn mass(scene: &mut Scene, b: &Build, cut: &Hairdo, hat: &Covered) {
                 }
             }
         }
+    }
+}
+
+/// A hat presses the hair down: where it lies the mass is no further out than fits inside it, and under its edge
+/// the hair has more room with every degree, so that it comes out at its own thickness with no roll round the edge.
+fn under_hat(b: &Build, p: V3, cover: Hairline, hat: Hat) -> V3 {
+    let far = len(p);
+    let (lon, lat) = (
+        p[0].atan2(p[2]) / RAD,
+        clamp(p[1] / far, -1.0, 1.0).asin() / RAD,
+    );
+    let free = (cover(lon.abs()) - lat).max(0.0);
+    // what a hat ties on over the hair presses it too: the knot of a kerchief behind, the strap of a kettle hat
+    let tied = match hat {
+        Hat::Kerchief => step(135.0, 165.0, lon.abs()),
+        Hat::KettleHat => step(25.0, 45.0, lon.abs()) * (1.0 - step(95.0, 120.0, lon.abs())),
+        _ => 0.0,
+    };
+    // every hat lies at least a tenth further out than the skull
+    let room = mix(1.06 + 0.008 * free.min(60.0), 1.04, tied);
+    let most = len(b.skull.on(lon, lat)) * room;
+    if far > most {
+        mul(p, most / far)
+    } else {
+        p
     }
 }
 
