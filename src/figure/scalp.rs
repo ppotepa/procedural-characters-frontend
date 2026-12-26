@@ -25,10 +25,10 @@ pub struct Growth {
 impl Growth {
     pub fn new(person: &Person) -> Self {
         let cut = worn(person);
-        // where the sides are shaven the skin is seen through what is left of them
+        // where part of the head is shaven the skin is seen through what is left of it
         let thin = match cut.shave {
-            Shave::Sides | Shave::Nape | Shave::Strip => cut.stubble,
-            _ => cut.skin,
+            Shave::None => cut.skin,
+            _ => cut.stubble,
         };
         Self {
             scalp: Scalp { cut, thin },
@@ -40,7 +40,7 @@ impl Growth {
 pub fn natural(cut: &Hairdo, d: f64) -> f64 {
     let [front, side, nape] = cut.line;
     line(d, front, side, nape) + cut.temples * step(24.0, 38.0, d) * (1.0 - step(38.0, 56.0, d))
-        - cut.peak * (1.0 - step(0.0, 14.0, d))
+        - cut.peak * (1.0 - d / 17.0).max(0.0)
 }
 
 /// The line over which the hair of a cut is longer than its roots.
@@ -122,9 +122,8 @@ pub fn inside(cut: &Hairdo, d: f64, lat: f64) -> f64 {
 /// How many degrees a place lies inside what has roots: the hair of the cut and what is shaven beside it.
 pub fn rooted(cut: &Hairdo, d: f64, lat: f64) -> f64 {
     match cut.shave {
-        Shave::Sides | Shave::Nape | Shave::Strip => {
-            within(natural(cut, d), None, cut.gone, d, lat)
-        }
-        _ => inside(cut, d, lat),
+        Shave::None => inside(cut, d, lat),
+        // a razor leaves stubble wherever hair would grow
+        _ => within(natural(cut, d), None, cut.gone, d, lat),
     }
 }

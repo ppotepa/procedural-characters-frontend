@@ -1,5 +1,5 @@
 //! Hair as masses: a clump is one flat closed body along a way, and its strands are painted on it.
-use super::math::{add, bump, cross, mix, mixv, mul, noise, step, sub, unit, V3};
+use super::math::{add, bump, cross, hash, mix, mixv, mul, noise, step, sub, unit, V3};
 use super::scene::{Hit, Scene, Sheet};
 
 /// One painted bundle of strands is this wide, in head heights: about six millimetres.
@@ -7,12 +7,31 @@ pub const BUNDLE: f64 = 0.026;
 /// Added to the share along the way by a cap that lies on the skull, and by a mass without a band of light.
 pub const CAP: f64 = 2.0;
 pub const PLAIN: f64 = 4.0;
+/// Small curls instead of long strands, and short hair on end. These and `CURL` take `u` and the share along the way as a place
+/// on the head, not as a flow: see `cap::around`.
+pub const COIL: f64 = 6.0;
+pub const BRISTLE: f64 = 8.0;
+/// As `COIL`, in large loose curls.
+pub const CURL: f64 = 10.0;
+/// So many bundles the share from 0 to 1 of a `COIL` or `BRISTLE` mass is long.
+pub const SPAN: f64 = 92.0;
 
 /// The strands painted on a mass of hair. `u`: bundles across the flow; `v`: the share along it from the root, with
 /// `CAP` or `PLAIN` added.
 pub fn streaks(u: f64, v: f64, hit: &mut Hit) {
     let kind = (v / 2.0).floor();
     let t = v - kind * 2.0;
+    if kind >= 3.0 {
+        let at = [u, (t - 0.5) * SPAN];
+        hit.light = if kind == 3.0 {
+            coils(at, 2.3)
+        } else if kind == 4.0 {
+            bristles(at)
+        } else {
+            coils(at, 5.0)
+        };
+        return;
+    }
     // a bundle wanders a little on its way
     let w = u + (noise(u * 0.23, t * 3.0) - 0.5) * 1.6;
     let broad = noise(w * 0.42, t * 1.1 + 3.0) - 0.5;
@@ -31,6 +50,38 @@ pub fn streaks(u: f64, v: f64, hit: &mut Hit) {
         1.0 - step(0.0, 0.12, t)
     };
     hit.light = 0.34 * broad + 0.16 * fine + 0.24 * band - 0.16 * root + 0.05 * t;
+}
+
+/// Small round curls: each a lit turn of hair open to one side, its own way round, over a shaded one beside it.
+fn coils([x, y]: [f64; 2], wide: f64) -> f64 {
+    // bent a little, so that the curls stand in no rows
+    let bend = |at: f64| (noise(x * 0.31 + at, y * 0.31) - 0.5) * 0.8;
+    let [x, y] = [x / wide + bend(0.0), y / wide + bend(19.0)];
+    let (cx, cy) = (x.floor(), y.floor());
+    let (mut near, mut off, mut own) = (9.0, [0.0, 0.0], 0.0);
+    for i in -1..=1 {
+        for j in -1..=1 {
+            let (a, b) = (cx + f64::from(i), cy + f64::from(j));
+            let k = a * 17.31 + b * 71.77;
+            let d = [x - a - hash(k), y - b - hash(k + 5.3)];
+            let l = d[0].hypot(d[1]) * (0.8 + 0.45 * hash(k + 2.1));
+            if l < near {
+                (near, off, own) = (l, d, hash(k + 9.7));
+            }
+        }
+    }
+    // the open side lies mostly below, where the curl shades itself
+    let (s, c) = (1.6 + 2.6 * (own - 0.5)).sin_cos();
+    let toward = (off[0] * c + off[1] * s) / off[0].hypot(off[1]).max(1e-6);
+    let lit = bump(near - 0.33, 0.17) * (0.3 - 0.8 * toward).clamp(-0.35, 1.0);
+    0.3 * lit - 0.24 * step(0.38, 0.72, near) - 0.14 * bump(near, 0.13)
+        + 0.1 * (own - 0.5)
+        + 0.24 * (noise(x * 0.33, y * 0.33) - 0.5)
+}
+
+/// Short hair on end: a fine speckle with a soft broad change under it.
+fn bristles([x, y]: [f64; 2]) -> f64 {
+    0.3 * (noise(x * 1.3, y * 1.3) - 0.5) + 0.2 * (noise(x * 0.32 + 7.0, y * 0.32) - 0.5)
 }
 
 /// How a clump is shaped.
