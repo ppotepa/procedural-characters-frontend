@@ -65,6 +65,9 @@ const FACE: [Hat; 4] = [Hat::Hood, Hat::MailCoif, Hat::Helmet, Hat::KettleHat];
 fn is_hair(name: &str) -> bool {
     (name.starts_with("hair") || name == "scalp" || name == "tie") && name != "hair roots"
 }
+fn not_hair(name: &str) -> bool {
+    !is_hair(name)
+}
 fn is_hat(name: &str) -> bool {
     name.starts_with("hat") && name != "hat wrap" && name != "hat lining"
 }
@@ -176,16 +179,17 @@ fn hair_under(worn: Hairdo) -> Vec<(Hat, Found)> {
         let mut found: Found = [0.0; 3];
         for yaw in YAWS {
             let mut view = View::new(&person(hat), yaw);
-            let hair = view.named(is_hair);
+            let (hair, worn) = (view.named(is_hair), view.named(is_hat));
             let full = view.draw(None);
-            let under = view.draw(Some(is_hat));
+            // what is seen without the hair: a hat counts where it is seen, not where the head hides it
+            let under = view.draw(Some(not_hair));
             let (mut through, mut swallows) = (0, 0);
             for i in 0..WIDE * HIGH {
                 if !full.filled(i) || !hair[usize::from(full.part[i])] {
                     continue;
                 }
                 let gap = full.depth[i] - under.depth[i];
-                if under.filled(i) && gap >= POKES {
+                if under.filled(i) && worn[usize::from(under.part[i])] && gap >= POKES {
                     swallows += 1;
                     continue;
                 }
@@ -210,6 +214,9 @@ fn hair_under(worn: Hairdo) -> Vec<(Hat, Found)> {
 
 fn is_beard(name: &str) -> bool {
     name == "beard" || name == "hair plait" || name == "tie"
+}
+fn not_beard(name: &str) -> bool {
+    !is_beard(name)
 }
 fn is_head_wear(name: &str) -> bool {
     name.starts_with("hat") && name != "hat lining"
@@ -251,7 +258,8 @@ fn beard_under(whiskers: Whiskers) -> Vec<(Hat, Found)> {
             );
             let full = view.draw(None);
             let under = view.draw(Some(is_beard));
-            let hats = view.draw(Some(is_hat));
+            // what is seen without the beard: the hat proper counts where it is seen, not where the head hides it
+            let bare = view.draw(Some(not_beard));
             let (mut through, mut swallows) = (0, 0);
             for i in 0..WIDE * HIGH {
                 if !full.filled(i) {
@@ -262,7 +270,7 @@ fn beard_under(whiskers: Whiskers) -> Vec<(Hat, Found)> {
                 if wear[top] && under.filled(i) && close > 0.0008 && close < 0.02 {
                     through += 1;
                 }
-                if beard[top] && hats.filled(i) && !proper[top] {
+                if beard[top] && bare.filled(i) && proper[usize::from(bare.part[i])] {
                     swallows += 1;
                 }
             }
@@ -359,7 +367,8 @@ fn hold(found: BTreeSet<String>, list: &[(&str, &str)]) {
         known.len()
     );
     let new: Vec<&String> = found.difference(&known).collect();
-    if !new.is_empty() {
+    // every fault is listed when the list can change: grown, which fails, or shrunk, which is written down
+    if !new.is_empty() || !mended.is_empty() {
         for fault in &found {
             println!("FAULT {fault}");
         }
@@ -393,7 +402,7 @@ fn no_named_beard_fights_a_hat() {
     hold(table("beard", &FACE, &rows), &KNOWN_BEARDS);
 }
 
-const KNOWN_CUTS: [(&str, &str); 18] = [
+const KNOWN_CUTS: [(&str, &str); 17] = [
     (
         "Beret lost",
         "highBraid highTail longCurls shavenBraid tendrilTail",
@@ -416,9 +425,8 @@ const KNOWN_CUTS: [(&str, &str); 18] = [
     ),
     (
         "Coif swallows",
-        "bowl braid earBuns fringeBraid fringeLoops fringeLowBun fringeTail halfUp locksHalfUp longBraid \
-         longLoops longTail loops looseLowBun lowBun lowTail lowTwinBraids midBun oneSideBraid ponytail \
-         rowBraidsTail shortPlait sideBraid stubTail templePlaitsMane tendrilBraid tendrilLowBun twinTails",
+        "earBuns fringeBraid fringeLowBun fringeTail halfUp locksHalfUp longBraid longTail looseLowBun lowBun \
+         lowTwinBraids midBun oneSideBraid ponytail rowBraidsTail shortPlait sideBraid stubTail tendrilLowBun",
     ),
     (
         "Coif through",
@@ -441,9 +449,8 @@ const KNOWN_CUTS: [(&str, &str); 18] = [
     ),
     (
         "Helmet swallows",
-        "earBuns fringeBraid fringeLoops fringeLowBun fringeTail halfUp locksHalfUp longBraid longLoops \
-         longTail loops looseLowBun lowTwinBraids midBun ponytail rowBraidsTail stubTail templePlaits \
-         templePlaitsMane templePlaitsShort templePlaitsWaves",
+        "earBuns fringeBraid fringeLowBun fringeTail halfUp locksHalfUp longBraid longTail looseLowBun \
+         lowTwinBraids midBun ponytail rowBraidsTail stubTail",
     ),
     (
         "Helmet through",
@@ -461,15 +468,12 @@ const KNOWN_CUTS: [(&str, &str); 18] = [
     ),
     (
         "Kerchief swallows",
-        "angledBob bandBob bandLong bandWaves bluntBob bob bowl braid crownAndWaves curledEnds curlyBob \
-         deepWaves earBuns flickBob fringeBob fringeLoops fringeLowBun fringeRinglets fringeTail \
-         fringeTwinBraids halfBun halfUp locks locksHalfUp long longBob longCurls longCurtains longFringe \
-         longLayers longLoops longSidePart longSwept longSweptBack longTail longTwinBraids loops looseLowBun \
-         looseRinglets lowBun lowTwinBraids mane midBun mopTop oneSideBraid pageboy pixie ponytail ringlets \
-         rowBraidsTail shag shortPlait shortTwinBraids shoulderFringe shoulderLocks shoulderRinglets \
-         sideBraid sideTail smallBraids sweptBack sweptPixie templePlaits templePlaitsMane templePlaitsShort \
-         templePlaitsWaves tendrilBraid tendrilLowBun tonsure twinBraids twinTails unkempt veryLong waves \
-         wavyBob wild",
+        "bandLong bandWaves braid deepWaves earBuns fringeLoops fringeLowBun fringeTail fringeTwinBraids \
+         halfBun halfUp locks locksHalfUp long longCurls longCurtains longFringe longLayers longLoops \
+         longSidePart longSwept longSweptBack longTail longTwinBraids loops looseLowBun looseRinglets \
+         lowTwinBraids midBun oneSideBraid ponytail rowBraidsTail shortPlait shortTwinBraids sideBraid \
+         sideTail smallBraids templePlaits templePlaitsWaves tendrilBraid twinBraids twinTails veryLong waves \
+         wild",
     ),
     (
         "Kerchief through",
@@ -480,17 +484,6 @@ const KNOWN_CUTS: [(&str, &str); 18] = [
     (
         "KettleHat lost",
         "highBraid highTail longCurls shavenBraid tendrilTail",
-    ),
-    (
-        "KettleHat swallows",
-        "angledBob bandBob bandLong bandWaves bluntBob bob centrePart crownAndLong crownAndWaves curledEnds \
-         curtains deepWaves flickBob fringeBob fringeRinglets fringeTwinBraids halfBun halfUp halfUpCurls \
-         halfUpFringe halfUpWaves locks locksHalfUp long longBob longCurls longCurtains longFringe longLayers \
-         longSidePart longSwept longSweptBack longTwinBraids longWreath looseRinglets lowTwinBraids mane \
-         mullet oneSideBraid pageboy pixie recedingSwept ringlets shag shortTwinBraids shoulderFringe \
-         shoulderLocks shoulderRinglets sideBraid smallBraids sweptBack sweptPixie templePlaits \
-         templePlaitsMane templePlaitsShort templePlaitsWaves thinOnTop twinBraids twinTails unkempt veryLong \
-         waves wavyBob widowsPeak wild wispy",
     ),
     (
         "KettleHat through",
@@ -505,14 +498,7 @@ const KNOWN_CUTS: [(&str, &str); 18] = [
         "lowTwinBraids",
     ),
 ];
-const KNOWN_BEARDS: [(&str, &str); 10] = [
-    (
-        "Helmet swallows",
-        "braided braidedAndMoustache bushyFull chinCurtain curlyBeard curlyChops ducktail flaredAndMoustache \
-         flaredSideburns forked full hermit joinedChops long longAndWide longCurly longForked longSideburns \
-         muttonChops patriarch roundBeard shortBoxed shortCurly shortFull sideburnsAndStubble spade \
-         squareBeard trimmed twinBraided",
-    ),
+const KNOWN_BEARDS: [(&str, &str); 9] = [
     (
         "Helmet through",
         "braided bushyFull chinCurtain curlyBeard ducktail flaredAndMoustache flaredSideburns forked full \
@@ -528,13 +514,7 @@ const KNOWN_BEARDS: [(&str, &str); 10] = [
     ),
     (
         "Hood swallows",
-        "anchor braided braidedAndMoustache bushyFull bushyMoustache chevron chevronAndStubble chinBeard \
-         chinCurtain chinStrap circleBeard curlyBeard curlyChops ducktail flaredAndMoustache flaredSideburns \
-         forked full goatee handlebar handlebarAndChin hangingMoustache hermit horseshoe jawLine joinedChops \
-         long longAndWide longCurly longForked longMoustache longMoustacheAndPatch longMoustacheAndStubble \
-         longPointed moustache moustacheAndStubble muttonChops neckBeard patriarch pointAndMoustache \
-         pointsAndChin roundBeard shortBoxed shortBraided shortCurly shortFull spade squareBeard stiletto \
-         trimmed twinBraided walrus waxedPoints wideChin wideMoustache",
+        "bushyFull curlyBeard hermit longCurly patriarch",
     ),
     (
         "Hood through",
@@ -545,7 +525,7 @@ const KNOWN_BEARDS: [(&str, &str); 10] = [
     ),
     (
         "KettleHat swallows",
-        "anchor braided braidedAndMoustache bushyFull chinCurtain chinStrap curlyBeard curlyChops ducktail \
+        "anchor braided braidedAndMoustache bushyFull chinCurtain curlyBeard curlyChops ducktail \
          flaredAndMoustache flaredSideburns forked full hermit joinedChops long longAndWide longCurly \
          longForked longPointed longSideburns muttonChops patriarch roundBeard shortBoxed shortCurly \
          shortFull sideburnsAndStubble spade squareBeard trimmed twinBraided",
@@ -561,13 +541,9 @@ const KNOWN_BEARDS: [(&str, &str); 10] = [
     ),
     (
         "MailCoif swallows",
-        "anchor braided braidedAndMoustache bushyFull bushyMoustache chevron chevronAndStubble chinBeard \
-         chinCurtain chinStrap circleBeard curlyBeard curlyChops ducktail flaredAndMoustache flaredSideburns \
-         forked full goatee handlebar handlebarAndChin hangingMoustache hermit horseshoe jawLine joinedChops \
-         long longAndWide longCurly longForked longMoustache longMoustacheAndPatch longMoustacheAndStubble \
-         longPointed moustache moustacheAndStubble muttonChops patriarch pointAndMoustache pointsAndChin \
-         roundBeard shortBoxed shortBraided shortCurly shortFull spade squareBeard stiletto trimmed \
-         twinBraided walrus waxedPoints wideChin wideMoustache",
+        "braided bushyFull chinCurtain curlyBeard curlyChops ducktail flaredAndMoustache flaredSideburns \
+         forked full hermit joinedChops long longAndWide longCurly muttonChops patriarch roundBeard \
+         shortCurly shortFull spade squareBeard twinBraided",
     ),
     (
         "MailCoif through",

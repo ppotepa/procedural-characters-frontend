@@ -460,7 +460,8 @@ fn sided(hair: &Hairdo) -> bool {
             hair.front,
             Front::Swept | Front::Wisps | Front::Quiff | Front::Lock
         )
-        || matches!(hair.tie, Tie::SideTail | Tie::SidePlait)
+        || matches!(hair.tie, Tie::SideTail | Tie::SidePlait | Tie::SideKnot)
+        || hair.shave == Shave::OneSide
 }
 
 /// How far the hair with `side: -1.0` lies from the mirror image of that with `side: 1.0`, on the head over the jaw
