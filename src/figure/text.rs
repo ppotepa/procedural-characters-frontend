@@ -234,6 +234,7 @@ fn read_hair(to: &mut Hairdo, name: &str, v: &Json) -> bool {
         "shave" => set(&mut to.shave, word.and_then(Shave::named)),
         "shaveTo" => set(&mut to.shave_to, within(Hairdo::SHAVE_TO)),
         "stubble" => set(&mut to.stubble, within(Hairdo::SHARE)),
+        "fade" => set(&mut to.fade, within(Hairdo::FADE)),
         "top" => set(&mut to.top, within(Hairdo::LENGTH)),
         "sides" => set(&mut to.sides, within(Hairdo::LENGTH)),
         "back" => set(&mut to.back, within(Hairdo::LENGTH)),
@@ -256,6 +257,9 @@ fn read_hair(to: &mut Hairdo, name: &str, v: &Json) -> bool {
         "tieAt" => set(&mut to.tie_at, within(Hairdo::TIE_AT)),
         "tail" => set(&mut to.tail, within(Hairdo::TAIL)),
         "thick" => set(&mut to.thick, within(Hairdo::THICK)),
+        "sheen" => set(&mut to.sheen, within(Hairdo::SHEEN)),
+        "tips" => set(&mut to.tips, within(Hairdo::TIPS)),
+        "salt" => set(&mut to.salt, within(Hairdo::SHARE)),
         _ => false,
     }
 }
@@ -277,6 +281,7 @@ fn read_whiskers(to: &mut Whiskers, name: &str, v: &Json) -> bool {
         "neck" => set(&mut to.neck, within(Whiskers::LENGTH)),
         "high" => set(&mut to.high, within(Whiskers::HIGH)),
         "join" => set(&mut to.join, within(Whiskers::SHARE)),
+        "grey" => set(&mut to.grey, within(Whiskers::GREY)),
         "outline" => set(&mut to.outline, word.and_then(Outline::named)),
         "shade" => set(&mut to.shade, within(Whiskers::SHARE)),
         "plaits" => set(
@@ -520,6 +525,7 @@ fn hair_of(h: &Hairdo) -> Json {
         ("shave", word(h.shave.word())),
         ("shaveTo", Json::Number(h.shave_to)),
         ("stubble", Json::Number(h.stubble)),
+        ("fade", Json::Number(h.fade)),
         ("top", Json::Number(h.top)),
         ("sides", Json::Number(h.sides)),
         ("back", Json::Number(h.back)),
@@ -541,6 +547,9 @@ fn hair_of(h: &Hairdo) -> Json {
         ("tieAt", Json::Number(h.tie_at)),
         ("tail", Json::Number(h.tail)),
         ("thick", Json::Number(h.thick)),
+        ("sheen", Json::Number(h.sheen)),
+        ("tips", Json::Number(h.tips)),
+        ("salt", Json::Number(h.salt)),
     ])
 }
 fn whiskers_of(w: &Whiskers) -> Json {
@@ -557,6 +566,7 @@ fn whiskers_of(w: &Whiskers) -> Json {
         ("neck", Json::Number(w.neck)),
         ("high", Json::Number(w.high)),
         ("join", Json::Number(w.join)),
+        ("grey", Json::Number(w.grey)),
         ("outline", word(w.outline.word())),
         ("shade", Json::Number(w.shade)),
         ("plaits", Json::Number(f64::from(w.plaits))),

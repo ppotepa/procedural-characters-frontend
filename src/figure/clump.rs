@@ -21,11 +21,40 @@ pub const SPAN: f64 = 180.0;
 
 /// The strands painted on a mass of hair. `u`: bundles across the flow; `v`: the share along it from the root, with
 /// `CAP` or `PLAIN` added.
-pub fn streaks(u: f64, v: f64, hit: &mut Hit) {
+/// What the paint of one head of hair has of its own.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Paint {
+    /// The band of light beside the usual: 0 dull, 1 plain, 2 oiled.
+    pub sheen: f64,
+    /// How much paler the ends of loose hair are than its roots.
+    pub tips: f64,
+    /// Strands of another colour among it: their material, and the share of the hair that is of it.
+    pub strands: Option<(usize, f64)>,
+}
+
+/// Whether a place lies in a strand of the other colour: a strand is a thread far finer than a bundle and keeps its
+/// colour all along, and of all threads the share asked for are of it. Seen from afar the two colours run together.
+fn of_other(across: f64, share: f64) -> bool {
+    hash((across * THREADS).floor() * 7.13 + 3.7) < share
+}
+/// Threads of another colour to a bundle of strands.
+const THREADS: f64 = 2.5;
+
+pub fn streaks(u: f64, v: f64, hit: &mut Hit, paint: &Paint) {
     let kind = (v / 2.0).floor();
     let t = v - kind * 2.0;
     if (3.0..6.0).contains(&kind) {
         let at = [u, (t - 0.5) * SPAN];
+        // among curls and bristles the other colour comes in tufts
+        if let Some((other, share)) = paint.strands {
+            // whole curls of it, a few together, with no straight edge between the two colours
+            let tuft = [(at[0] * 0.5).floor(), (at[1] * 0.5).floor()];
+            let mixed = 0.5 * hash(tuft[0] * 17.31 + tuft[1] * 71.77 + 9.1)
+                + 0.5 * noise(at[0] * 0.55, at[1] * 0.55 + 31.0);
+            if (mixed - 0.5) * 1.8 + 0.5 < share {
+                hit.mat = other;
+            }
+        }
         hit.light = if kind == 3.0 {
             coils(at, 2.3)
         } else if kind == 4.0 {
@@ -56,7 +85,19 @@ pub fn streaks(u: f64, v: f64, hit: &mut Hit) {
     } else {
         1.0 - step(0.0, 0.12, t)
     };
-    hit.light = 0.34 * broad + 0.16 * fine + 0.24 * band - 0.16 * root + 0.05 * t;
+    // loose hair is paler toward its ends where the sun has been at it; on the skull the share is no length
+    let pale = if kind == 1.0 {
+        0.0
+    } else {
+        paint.tips * step(0.35, 1.0, t)
+    };
+    hit.light =
+        0.34 * broad + 0.16 * fine + 0.24 * band * paint.sheen - 0.16 * root + 0.05 * t + pale;
+    if let Some((other, share)) = paint.strands {
+        if of_other(w, share) {
+            hit.mat = other;
+        }
+    }
 }
 
 /// Small round curls: each a lit turn of hair open to one side, its own way round, over a shaded one beside it.

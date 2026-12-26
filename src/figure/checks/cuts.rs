@@ -149,6 +149,11 @@ fn any_hairdo(d: &mut Draw) -> Hairdo {
         tie_at: d.of_range(Hairdo::TIE_AT),
         tail: d.of_range(Hairdo::TAIL),
         thick: d.of_range(Hairdo::THICK),
+        // (drawn last, so that the draws before them stay what they were)
+        fade: d.of_range(Hairdo::FADE),
+        sheen: d.of_range(Hairdo::SHEEN),
+        tips: d.of_range(Hairdo::TIPS),
+        salt: d.of_range(share),
     }
 }
 
@@ -318,6 +323,10 @@ fn ends_of_hair(row: Hairdo) -> Vec<(String, Hairdo)> {
         "tie_at" tie_at: Hairdo::TIE_AT;
         "tail" tail: Hairdo::TAIL;
         "thick" thick: Hairdo::THICK;
+        "fade" fade: Hairdo::FADE;
+        "sheen" sheen: Hairdo::SHEEN;
+        "tips" tips: Hairdo::TIPS;
+        "salt" salt: Hairdo::SHARE;
     );
     all
 }

@@ -87,6 +87,7 @@ fn hair_row(hair: &Hairdo) -> Vec<String> {
         shave,
         shave_to,
         stubble,
+        fade,
         top,
         sides,
         back,
@@ -107,7 +108,10 @@ fn hair_row(hair: &Hairdo) -> Vec<String> {
         tie,
         tie_at,
         tail,
-        thick
+        thick,
+        sheen,
+        tips,
+        salt
     )
 }
 

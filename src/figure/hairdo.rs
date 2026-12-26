@@ -111,6 +111,9 @@ pub struct Hairdo {
     pub shave_to: f64,
     /// How much of the skin shows through what is shaven, 0 to 1.
     pub stubble: f64,
+    /// Over how many degrees up the head what is shaven passes into the hair over its line, as a barber fades it;
+    /// 0: the line of a razor.
+    pub fade: f64,
     /// How long the hair is on the top of the head, at the sides and at the back; 0: no more than roots.
     pub top: f64,
     pub sides: f64,
@@ -146,6 +149,13 @@ pub struct Hairdo {
     pub tail: f64,
     /// How thick a tail, a plait or a knot is beside the usual.
     pub thick: f64,
+    /// How strongly the hair shines beside the usual: 0 dull, 1 plain, 2 oiled or wet.
+    pub sheen: f64,
+    /// How much paler the ends of loose hair are than its roots, as the sun leaves them.
+    pub tips: f64,
+    /// How far grey comes in strands of its own among hair that keeps its colour, instead of evenly over the whole
+    /// head: 0 to 1. How grey the head is, the person says (`Person::grey`).
+    pub salt: f64,
 }
 
 impl Hairdo {
@@ -167,6 +177,9 @@ impl Hairdo {
     pub const TIE_AT: [f64; 2] = [-25.0, 85.0];
     pub const TAIL: [f64; 2] = [0.1, 2.0];
     pub const THICK: [f64; 2] = [0.5, 1.6];
+    pub const FADE: [f64; 2] = [0.0, 40.0];
+    pub const SHEEN: [f64; 2] = [0.0, 2.0];
+    pub const TIPS: [f64; 2] = [0.0, 0.4];
 
     /// A full head of hair cropped to its roots: what every other hairdo is told apart from.
     pub const PLAIN: Hairdo = Hairdo {
@@ -178,6 +191,7 @@ impl Hairdo {
         shave: Shave::None,
         shave_to: 40.0,
         stubble: 0.4,
+        fade: 0.0,
         top: 0.0,
         sides: 0.0,
         back: 0.0,
@@ -199,6 +213,9 @@ impl Hairdo {
         tie_at: 6.0,
         tail: 0.9,
         thick: 1.0,
+        sheen: 1.0,
+        tips: 0.0,
+        salt: 0.0,
     };
 
     /// Whether any of it is longer than its roots.
@@ -214,12 +231,19 @@ impl Hairdo {
     /// This hairdo a share of the way toward another: at 0 itself, at 1 the other's measures on its own choices. Every
     /// measure lies between the two. The choices stay its own (how it is combed, worn in front, tied, shaven, how it
     /// ends, the side of its parting), and a measure that belongs to a choice moves only where both chose alike: where
-    /// the knot sits and how long the tail is, how far up the head is shaven, how low a fringe hangs, the line the ends
-    /// are cut to.
+    /// the knot sits and how long the tail is, how far up the head is shaven, how low a fringe hangs. Where one of the
+    /// two is cut to a line and the other grows as it will, the other's line is taken as lying under all its hair.
     pub fn toward(&self, other: &Hairdo, share: f64) -> Hairdo {
         let t = share.clamp(0.0, 1.0);
         let m = |a: f64, b: f64| mix(a, b, t);
         let alike = |same: bool, a: f64, b: f64| if same { m(a, b) } else { a };
+        if t == 0.0 {
+            return *self;
+        }
+        let ends_at = |hair: &Hairdo| {
+            hair.hem
+                .unwrap_or((0.2 - hair.long()).clamp(Self::HEM[0], Self::HEM[1]))
+        };
         let (tied, shaven, worn) = (
             self.tie == other.tie,
             self.shave == other.shave,
@@ -233,6 +257,7 @@ impl Hairdo {
             skin: m(self.skin, other.skin),
             shave_to: alike(shaven, self.shave_to, other.shave_to),
             stubble: alike(shaven, self.stubble, other.stubble),
+            fade: alike(shaven, self.fade, other.fade),
             top: m(self.top, other.top),
             sides: m(self.sides, other.sides),
             back: m(self.back, other.back),
@@ -245,13 +270,16 @@ impl Hairdo {
             curl: m(self.curl, other.curl),
             lock: m(self.lock, other.lock),
             hem: match (self.hem, other.hem) {
-                (Some(a), Some(b)) => Some(m(a, b)),
-                _ => self.hem,
+                (None, None) => None,
+                _ => Some(m(ends_at(self), ends_at(other))),
             },
             brow: alike(worn, self.brow, other.brow),
             tie_at: alike(tied, self.tie_at, other.tie_at),
             tail: alike(tied, self.tail, other.tail),
             thick: m(self.thick, other.thick),
+            sheen: m(self.sheen, other.sheen),
+            tips: m(self.tips, other.tips),
+            salt: m(self.salt, other.salt),
             ..*self
         }
     }
@@ -315,6 +343,8 @@ pub struct Whiskers {
     /// bare and the moustache stands over a beard of its own, at 1 the ring round the mouth is closed.
     pub join: f64,
     pub outline: Outline,
+    /// How much greyer the beard is than the hair of the head, as a share added to the head's; under 0 it greys later.
+    pub grey: f64,
     /// How dark the shade of stubble is where the face is not shaven clean, 0 to 1.
     pub shade: f64,
     /// How many plaits its end is in.
@@ -329,6 +359,7 @@ impl Whiskers {
     pub const LENGTH: [f64; 2] = [0.0, 1.4];
     pub const HIGH: [f64; 2] = [-30.0, 6.0];
     pub const SHARE: [f64; 2] = [0.0, 1.0];
+    pub const GREY: [f64; 2] = [-1.0, 1.0];
 
     /// A face shaven clean.
     pub const NONE: Whiskers = Whiskers {
@@ -345,6 +376,7 @@ impl Whiskers {
         high: -2.0,
         join: 1.0,
         outline: Outline::Round,
+        grey: 0.0,
         shade: 0.0,
         plaits: 0,
     };
@@ -381,6 +413,7 @@ impl Whiskers {
             neck: m(self.neck, other.neck),
             high: m(self.high, other.high),
             join: m(self.join, other.join),
+            grey: m(self.grey, other.grey),
             shade: m(self.shade, other.shade),
             ..*self
         }

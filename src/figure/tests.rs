@@ -294,6 +294,10 @@ fn measures_of_hair_and_beard_come_back_from_text() {
         hem: Some(-0.1),
         side: -1.0,
         tie: Tie::Bun,
+        fade: 12.0,
+        sheen: 1.6,
+        tips: 0.2,
+        salt: 0.7,
         ..Cut::Bob.hairdo()
     };
     settings.person.whiskers = Whiskers {
@@ -302,6 +306,7 @@ fn measures_of_hair_and_beard_come_back_from_text() {
         droop: -0.04,
         chin: 0.3,
         join: 0.25,
+        grey: 0.4,
         plaits: 2,
         ..Whiskers::NONE
     };

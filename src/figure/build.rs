@@ -92,7 +92,36 @@ impl<'a> Build<'a> {
         let by_age = clamp((person.age - 44.0) / 30.0, 0.0, 1.0);
         let grey = person.grey.map_or(by_age, |g| clamp(g, 0.0, 1.0));
         let mut colors = person.colors;
-        colors.hair = blend(colors.hair, [0xcf, 0xcc, 0xc6], grey * 0.92);
+        // grey comes evenly over the head, or in strands of its own among hair that keeps its colour: of one head as
+        // grey as `grey`, `even` is how far all of it pales and `strands` the share of what is left that is grey
+        const SILVER: [u8; 3] = [0xcf, 0xcc, 0xc6];
+        let salt = clamp(person.hair.salt, 0.0, 1.0);
+        let parted = |grey: f64| {
+            // (hair that keeps its colour among grey strands has lost some of it too)
+            let even = grey * (1.0 - 0.6 * salt);
+            (even, (grey - even) / (1.0 - even).max(1e-9))
+        };
+        let (even, strands) = parted(grey);
+        let grey_beard = clamp(grey + person.whiskers.grey, 0.0, 1.0);
+        let (even_beard, strands_beard) = parted(grey_beard);
+        let silver = scene.material(
+            blend(colors.hair, SILVER, 0.8).map(f64::from),
+            Stuff::Hair,
+            None,
+        );
+        // a beard is a little warmer than the hair of the head, until it greys
+        let warm = blend(colors.hair, SILVER, even_beard * 0.92);
+        let warm = blend(warm, [0x6a, 0x3a, 0x1c], 0.12 * (1.0 - grey_beard));
+        colors.hair = blend(colors.hair, SILVER, even * 0.92);
+        let paint = |strands: f64, tips: f64| {
+            let paint = clump::Paint {
+                sheen: clamp(person.hair.sheen, 0.0, 2.0),
+                tips,
+                strands: (strands > 0.0).then_some((silver, strands)),
+            };
+            let drawing: Drawing = Box::new(move |u, v, hit| clump::streaks(u, v, hit, &paint));
+            Some(drawing)
+        };
         let skin: Drawing =
             Box::new(|u, v, hit| hit.light += (noise(u * 0.05, v * 12.0) - 0.5) * 0.07);
         let mats = Mats {
@@ -100,14 +129,9 @@ impl<'a> Build<'a> {
             mane: scene.material(
                 colors.hair.map(f64::from),
                 Stuff::Hair,
-                Some(Box::new(clump::streaks)),
+                paint(strands, clamp(person.hair.tips, 0.0, 0.4)),
             ),
-            beard: scene.material(
-                // a beard is a little warmer than the hair of the head, until it greys
-                blend(colors.hair, [0x6a, 0x3a, 0x1c], 0.12 * (1.0 - grey)).map(f64::from),
-                Stuff::Hair,
-                Some(Box::new(clump::streaks)),
-            ),
+            beard: scene.material(warm.map(f64::from), Stuff::Hair, paint(strands_beard, 0.0)),
             band: scene.material(colors.ribbon.map(f64::from), Stuff::Cloth, None),
             fur: scene.material(
                 colors.fur.map(f64::from),
