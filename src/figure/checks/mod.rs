@@ -15,6 +15,7 @@ mod looks;
 mod moving;
 mod resting;
 mod serving;
+mod whiskers;
 
 use super::actor::Action;
 use std::collections::BTreeMap;

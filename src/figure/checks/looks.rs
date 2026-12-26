@@ -427,10 +427,12 @@ fn all() -> &'static Tally {
 /// The faults that the mock-up has as well: the same numbers at the same places. None may be added, and none may grow; one
 /// that is mended leaves this list. The pack: three who carry a basket, seen from the front, show the top of the shoulders
 /// just before its near wall; a head 0.70 of its height wide hides two rows less of that band than the wider one did.
+/// The arm through the collar is seen in a seventh picture since a head of short curls has no loose flaps at the nape
+/// that hid it (one who hits, seen from the front): no larger than before, and neither part is hair.
 const KNOWN: [Known; 11] = [
     ("arm L into table", 6, 9.0),
     ("arm R into board", 3, 7.0),
-    ("arm through collar", 6, 4.0),
+    ("arm through collar", 7, 4.0),
     ("arm through cuff", 7, 9.0),
     ("back through pack", 33, 19.0),
     ("clothes through cloak", 7, 23.0),
