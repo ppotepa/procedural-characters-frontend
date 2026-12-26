@@ -3,7 +3,7 @@
 //! Places are a longitude in degrees from the front (positive to the person's left) and a latitude up the skull.
 use super::build::Build;
 use super::cap::depth;
-use super::clump::{clump, Shape, BUNDLE, PLAIN};
+use super::clump::{clump, Shape, BUNDLE, CAP, PLAIN};
 use super::hair::{free, tied};
 use super::hairdo::{Front, Hairdo, Run, Shave};
 use super::hats::{self, Covered};
@@ -147,11 +147,14 @@ fn mass(
     cols: usize,
     flow: Flow,
     id: f64,
+    joins: bool,
     at: impl Fn(f64, f64) -> Spot,
 ) {
     let rows = TOP + 1 + UNDER + 1;
     // the grid on the head first, so the strands can be counted along it
     let mut grid = vec![[0.0; 3]; rows * cols];
+    // where each point lies down the skull, as the mass counts it
+    let mut down = vec![0.0; rows * cols];
     let mut share = vec![0.0; rows];
     for c in 0..cols {
         let u = c as f64 / (cols - 1) as f64;
@@ -159,6 +162,7 @@ fn mass(
             let t = r as f64 / (TOP - 1) as f64;
             let s = at(u, t);
             grid[r * cols + c] = over(b, s.lon, s.lat, s.top);
+            down[r * cols + c] = clamp((90.0 - s.lat) / 130.0, 0.0, 1.0);
             share[r] = t;
         }
         // the nose of the edge: a little further on, between the two faces
@@ -172,9 +176,12 @@ fn mass(
             let t = 1.0 - k as f64 / (UNDER - 1) as f64;
             let s = at(u, t);
             grid[(TOP + 1 + k) * cols + c] = over(b, s.lon, s.lat, s.under);
+            down[(TOP + 1 + k) * cols + c] = clamp((90.0 - s.lat) / 130.0, 0.0, 1.0);
             share[TOP + 1 + k] = t;
         }
         grid[(rows - 1) * cols + c] = grid[c];
+        down[(rows - 1) * cols + c] = down[c];
+        down[TOP * cols + c] = down[(TOP - 1) * cols + c];
         share[rows - 1] = 0.0;
     }
     let sheet = Sheet {
@@ -223,7 +230,8 @@ fn mass(
         let upper = r <= TOP || r == rows - 1;
         if upper {
             let out = app(&head, outward(grid[r * cols + c]));
-            n = unit(mixv(n, out, if r == TOP { 0.35 } else { 0.6 }));
+            let merged = if joins { 0.85 } else { 0.6 };
+            n = unit(mixv(n, out, if r == TOP { 0.35 } else { merged }));
         }
         vertex.slope = n.map(|x| x as f32);
         let u = id * 64.0 + far[i] / BUNDLE;
@@ -231,7 +239,8 @@ fn mass(
             Flow::Down => share[r],
             Flow::Along => c as f64 / (cols - 1) as f64,
         };
-        vertex.on = [u as f32, (PLAIN + along) as f32];
+        let v = if joins { CAP + down[i] } else { PLAIN + along };
+        vertex.on = [u as f32, v as f32];
     }
 }
 
@@ -259,7 +268,7 @@ fn fringe(scene: &mut Scene, b: &Build, brow: &Brow) {
         return;
     }
     let thick = (0.022 + 0.08 * brow.lift + 0.014 * brow.curl) * brow.full;
-    mass(scene, b, 21, Flow::Down, 41.0, |c, r| {
+    mass(scene, b, 21, Flow::Down, 41.0, false, |c, r| {
         let x = 2.0 * c - 1.0;
         let lon = x * half;
         let line = brow.hairline(lon);
@@ -308,7 +317,7 @@ fn forelock(scene: &mut Scene, b: &Build, brow: &Brow) {
     let end = clamp(lat_of(brow.at) + 3.0, 20.0, 44.0);
     let tip = mix(64.0, end, brow.reach);
     let thick = (0.06 + 0.12 * brow.lift + 0.015 * brow.curl) * brow.full;
-    mass(scene, b, 11, Flow::Down, 41.0, |c, r| {
+    mass(scene, b, 11, Flow::Down, 41.0, false, |c, r| {
         let x = 2.0 * c - 1.0;
         // it narrows to its point
         let lon = x * 30.0 * (1.0 - 0.65 * r * r) + 6.0 * brow.side * r * r;
@@ -341,7 +350,7 @@ fn sweep(
     thick: f64,
     flat: f64,
 ) {
-    mass(scene, b, cols, Flow::Along, id, |t, r| {
+    mass(scene, b, cols, Flow::Along, id, flat > 0.5, |t, r| {
         let lon = mix(from, to, t);
         let d = lon.abs();
         let line = brow.hairline(lon);
@@ -365,9 +374,10 @@ fn sweep(
         let base = brow.mass(b, lon, upper).max(0.016) * brow.full;
         let (mut top, under) = rise(r, brow.mass(b, lon, upper), base, thick, ends);
         top += 0.012 * brow.curl * (t * 16.0).sin().abs() * step(0.4, 0.9, r) * ends;
-        // on long hair nothing stands before the brow: it lies on the mass and, under the hairline, on the skin
-        let body = thick * 0.3 * (PI * (0.1 + 0.8 * r)).sin() * ends;
-        let lies = (brow.mass(b, lon, lat) - 0.004).max(0.01) + body;
+        // on long hair it is a flat band: it leaves the hairline, lies close to the forehead however high the mass
+        // is, and nothing of it stands before the brow
+        let body = thick.min(0.05) * 0.3 * (PI * (0.1 + 0.8 * r)).sin() * ends;
+        let lies = clamp(brow.mass(b, lon, lat) - 0.004, 0.01, 0.036) + body;
         let top = mix(top, lies, flat);
         Spot {
             lon,
@@ -417,7 +427,17 @@ fn swept(scene: &mut Scene, b: &Build, brow: &Brow) {
     let end = mix(brow.at - 0.07, brow.at - 0.2, brow.long);
     let thick = (0.03 + 0.12 * brow.lift + 0.012 * brow.curl) * brow.full;
     let to = -s * mix(66.0, 74.0, brow.long);
-    sweep(scene, b, brow, 19, 47.0, [38.0 * s, to], end, thick, 0.0);
+    sweep(
+        scene,
+        b,
+        brow,
+        19,
+        47.0,
+        [38.0 * s, to],
+        end,
+        thick,
+        brow.long,
+    );
     // the short side of the parting
     let short = y_of(brow.hairline(62.0 * s)) - 0.05;
     sweep(
@@ -429,7 +449,7 @@ fn swept(scene: &mut Scene, b: &Build, brow: &Brow) {
         [33.0 * s, 64.0 * s],
         short,
         thick * 0.6,
-        0.0,
+        brow.long,
     );
 }
 
@@ -438,7 +458,7 @@ fn swept(scene: &mut Scene, b: &Build, brow: &Brow) {
 fn wisps(scene: &mut Scene, b: &Build, brow: &Brow) {
     let count = 2 + usize::from(brow.messy > 0.5);
     // half a lock in degrees round the head: never under 0.025 head heights across
-    let wide = 6.5 + 2.5 * step(0.02, 0.09, brow.cut.lock);
+    let wide = 7.0 + 2.5 * step(0.02, 0.09, brow.cut.lock);
     let thick = (0.014 + 0.03 * brow.lift) * brow.full;
     for i in 0..count {
         let k = i as f64;
@@ -451,13 +471,13 @@ fn wisps(scene: &mut Scene, b: &Build, brow: &Brow) {
         let short = 0.035 * f64::from(u8::from(i == 1)) + 0.02 * noise(k * 3.1, 3.5);
         let end = (brow.at - 0.02 + short).min(y_of(line) - 0.08).max(LOWEST);
         let tip = mix(line - 3.0, lat_of(end), brow.reach);
-        mass(scene, b, 5, Flow::Down, 51.0 + k, |c, r| {
+        mass(scene, b, 5, Flow::Down, 51.0 + k, false, |c, r| {
             let a = 2.0 * c - 1.0;
             // the rows lie closer toward the end, so that it is round
             let r = (r * PI / 2.0).sin();
             let lat = mix(root, tip, 1.0 - (1.0 - r).powf(1.7));
             let at = lon + lean * r.powf(2.2) + 4.0 * brow.curl * brow.side * (r * PI * 1.5).sin();
-            let taper = (1.0 - 0.2 * r) * (1.0 - r.powi(6)).max(0.0).sqrt().max(0.35);
+            let taper = (1.0 - 0.2 * r) * (1.0 - r.powi(6)).max(0.0).sqrt().max(0.5);
             let round = (1.0 - a * a * 0.8).sqrt();
             let lies = brow.mass(b, at, root).max(0.014) - 0.004;
             let skin = mix(lies, 0.012, step(0.0, 0.45, r));
@@ -501,8 +521,8 @@ fn lock(scene: &mut Scene, b: &Build, brow: &Brow) {
             (brow.mass(b, lon, line + 3.0) - 0.025).max(0.0),
         );
         let tall = high * size;
-        let knee = add(foot, [0.01 * s, tall * 1.25, 0.05]);
-        let top = add(foot, [-0.09 * s * size, tall * 0.85, 0.13 * size]);
+        let knee = add(foot, [0.01 * s, tall * 1.45, 0.05]);
+        let top = add(foot, [-0.08 * s * size, tall * 0.3, 0.1 * size]);
         let (mut pts, mut outs) = (Vec::new(), Vec::new());
         for i in 0..N {
             let t = i as f64 / (N - 1) as f64;
@@ -525,7 +545,7 @@ fn lock(scene: &mut Scene, b: &Build, brow: &Brow) {
         let shape = Shape {
             wide: wide * size * h,
             head: h,
-            thick: 0.45 + 0.15 * stands,
+            thick: 0.45 + 0.35 * stands,
             blunt: 0.3 * (1.0 - stands),
             merged: 0.5,
             id: 57.0 + n as f64,
@@ -543,7 +563,7 @@ fn quiff(scene: &mut Scene, b: &Build, brow: &Brow) {
     let high =
         (0.06 + 0.24 * brow.lift) * brow.full * mix(0.4, 1.0, step(0.05, 0.35, brow.cut.top));
     let s = brow.side;
-    mass(scene, b, 17, Flow::Down, 61.0, |c, r| {
+    mass(scene, b, 17, Flow::Down, 61.0, false, |c, r| {
         let x = 2.0 * c - 1.0;
         let lon = x * 46.0;
         let line = brow.hairline(lon);
@@ -553,11 +573,15 @@ fn quiff(scene: &mut Scene, b: &Build, brow: &Brow) {
         let across = (1.0 - (x * x)).max(0.0) * (1.0 + 0.18 * x * s);
         let wave = 1.0 + 0.24 * brow.messy.min(1.0) * (noise(lon / 16.0, 6.5) - 0.5);
         let hump = (PI * (0.1 + 0.9 * r).powf(0.75)).sin().max(0.0);
-        // at its sides and its back it goes down into the mass, so no rim stands out
-        let sunk = step(0.6, 1.0, x.abs()).max(step(0.7, 1.0, r));
+        // at its back it goes down into the mass, so no rim stands out
+        let sunk = step(0.75, 1.0, r);
         let mass = brow.mass(b, lon, lat.max(line + 9.0));
-        let base = mix(0.01, mass, step(0.0, 0.3, r)) - 0.02 * sunk;
-        let top = (base + high * across * wave * hump).max(0.005);
+        let base = mix(0.01, mass, step(0.0, 0.3, r));
+        // toward its sides it lies on the mass as that is there, down to nothing at the hairline, never under it:
+        // the roll closes onto it as one body
+        let there = brow.mass(b, lon, lat) + 0.004;
+        let side = step(0.15, 0.75, x.abs());
+        let top = (mix(base, there, side) + high * across * wave * hump - 0.02 * sunk).max(0.005);
         let curl = 0.016 * brow.curl * (lon / 6.0 + r * 9.0).sin() * hump;
         Spot {
             lon,

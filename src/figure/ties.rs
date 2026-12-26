@@ -17,6 +17,8 @@ use std::f64::consts::{PI, TAU};
 const FRONT_UNDER: f64 = 25.0;
 /// The one side tail hangs to the front when tied lower than this, and falls from the side of the head when higher.
 const SIDE_UNDER: f64 = 40.0;
+/// Every way is laid this long and then cut to what hangs, so that its length changes nothing but where it ends.
+const LAID: f64 = 2.2;
 
 /// Whether what is tied hangs from behind the ear over a shoulder to the front.
 fn to_front(cut: &Hairdo) -> bool {
@@ -185,10 +187,54 @@ fn squared(b: &Build, p: V3, y: f64) -> V3 {
     add(pivot, turned)
 }
 
+/// A path by the length gone along it, so that what is laid on it does not depend on how many points it is made of.
+struct Along<'a> {
+    path: &'a [V3],
+    gone: Vec<f64>,
+}
+
+impl<'a> Along<'a> {
+    fn new(path: &'a [V3]) -> Self {
+        let mut gone = vec![0.0];
+        for pair in path.windows(2) {
+            gone.push(gone[gone.len() - 1] + len(sub(pair[1], pair[0])));
+        }
+        Along { path, gone }
+    }
+
+    fn long(&self) -> f64 {
+        self.gone[self.gone.len() - 1]
+    }
+
+    /// The point of the path at a length from its first, and of anything else given point by point along it.
+    fn of(&self, values: &[V3], s: f64) -> V3 {
+        let last = self.path.len() - 1;
+        let k = self.gone.partition_point(|g| *g <= s).clamp(1, last.max(1)) - 1;
+        let d = self.gone[k + 1] - self.gone[k];
+        let t = if d > 1e-12 {
+            clamp((s - self.gone[k]) / d, 0.0, 1.0)
+        } else {
+            0.0
+        };
+        mixv(values[k], values[k + 1], t)
+    }
+
+    fn at(&self, s: f64) -> V3 {
+        self.of(self.path, s)
+    }
+
+    /// `n` points at even lengths.
+    fn even(&self, n: usize) -> Vec<V3> {
+        (0..n)
+            .map(|i| self.at(self.long() * i as f64 / (n - 1) as f64))
+            .collect()
+    }
+}
+
 /// The way the middle of a tail takes from where it is tied, in head coordinates: out of the head for a short way, then
 /// down under its own weight.
-fn fall_way(b: &Build, cut: &Hairdo, at: At, long: f64, r: f64, over: bool) -> (Vec<V3>, V3) {
-    const N: usize = 14;
+fn fall_way(b: &Build, cut: &Hairdo, at: At, r: f64, over: bool) -> (Vec<V3>, V3) {
+    const N: usize = 45;
     let n = normal(surface(b, cut, at));
     // over loose hair it is tied out on top of it, so that it and its band are seen
     let root = add(
@@ -204,7 +250,7 @@ fn fall_way(b: &Build, cut: &Hairdo, at: At, long: f64, r: f64, over: bool) -> (
         _ => 0.8,
     } * step(0.0, 55.0, at.lat);
     let mut dir = unit([n[0] * 0.35, n[1] * 0.5 + rise, n[2] - 0.35]);
-    let ds = long / (N - 1) as f64;
+    let ds = LAID / (N - 1) as f64;
     let mut p = sub(root, mul(n, 0.02));
     let mut way = Vec::with_capacity(N);
     let turn = 1.0 - (-ds / mix(0.11, 0.17, top)).exp();
@@ -216,10 +262,9 @@ fn fall_way(b: &Build, cut: &Hairdo, at: At, long: f64, r: f64, over: bool) -> (
         let clear = 1.04 + mix(1.9, 1.3, top) * r * step(0.0, 0.14, ds * (i + 1) as f64);
         q = outside(&b.skull, q, clear);
         // beside the ear it keeps behind it
-        if q[0].abs() > 0.22 && q[1] < 0.2 && q[1] > -0.32 {
-            let behind = -0.13 - r;
-            q[2] = q[2].min(mix(q[2], behind, step(0.22, 0.32, q[0].abs())));
-        }
+        let beside =
+            step(0.22, 0.32, q[0].abs()) * step(0.24, 0.14, q[1]) * step(-0.38, -0.26, q[1]);
+        q[2] = q[2].min(mix(q[2], -0.13 - r, beside));
         // over loose hair it lies on top of it, not in it
         if over && q[1] < 0.15 {
             let floor = -0.6 - 1.3 * r - cut.wave.max(0.0);
@@ -230,16 +275,15 @@ fn fall_way(b: &Build, cut: &Hairdo, at: At, long: f64, r: f64, over: bool) -> (
     (way, n)
 }
 
-/// The outward direction of a body that hangs along `way`: up where it leaves the head, away from the neck below.
+/// The outward direction of a body that hangs along `way`: up where it leaves the head, away from the neck below. It
+/// is taken across one fixed line at the side, so that it never turns over at once.
 fn outs_of(way: &[V3], n: V3) -> Vec<V3> {
-    let radial = unit([n[0], 0.0, n[2] - 0.001]);
+    let beside = unit(cross([0.0, 1.0, 0.0], [n[0], 0.0, n[2] - 0.001]));
     (0..way.len())
         .map(|i| {
             let last = way.len() - 1;
             let dir = unit(sub(way[(i + 1).min(last)], way[i.saturating_sub(1)]));
-            let down = dir[1].abs();
-            let wanted = unit(mixv([0.0, 1.0, 0.0], radial, down * down));
-            unit(sub(wanted, mul(dir, dot(wanted, dir))))
+            unit(cross(dir, beside))
         })
         .collect()
 }
@@ -300,9 +344,9 @@ fn tail(scene: &mut Scene, b: &Build, cut: &Hairdo, at: At, over: bool, seed: f6
     let front = to_front(cut);
     let top = if front { 0.0 } else { step(45.0, 70.0, at.lat) };
     let (way, n) = if front {
-        (front_way(b, cut, at, long, r), normal(surface(b, cut, at)))
+        (front_way(b, cut, at, r), normal(surface(b, cut, at)))
     } else {
-        fall_way(b, cut, at, long, r, over)
+        fall_way(b, cut, at, r, over)
     };
     let outs = outs_of(&way, n);
     let pts: Vec<V3> = way.iter().map(|p| squared(b, free(b, *p), p[1])).collect();
@@ -319,17 +363,15 @@ fn tail(scene: &mut Scene, b: &Build, cut: &Hairdo, at: At, over: bool, seed: f6
     };
     let count = 16;
     // evening the way out may not cut into a shoulder
-    let path: Vec<V3> = smooth_path(&path, count)
-        .into_iter()
+    let along = Along::new(&path);
+    let hangs = (long * h).min(along.long());
+    let spot = |i: usize| hangs * i as f64 / (count - 1) as f64;
+    let outward: Vec<V3> = (0..count).map(|i| unit(along.of(&ways, spot(i)))).collect();
+    let path: Vec<V3> = (0..count)
+        .map(|i| along.at(spot(i)))
         .map(|p| b.lying.press(p, r * h * 0.85))
         .collect();
-    let ways: Vec<V3> = (0..count)
-        .map(|i| {
-            let x = i as f64 / (count - 1) as f64 * (ways.len() - 1) as f64;
-            let k = (x as usize).min(ways.len() - 2);
-            unit(mixv(ways[k], ways[k + 1], x - k as f64))
-        })
-        .collect();
+    let ways = outward;
     // on top of the head it is drawn in tighter by its band
     let narrow = mix(0.76, 0.55, top);
     body(scene, b, &path, &ways, [r * h, narrow], seed);
@@ -478,7 +520,8 @@ fn link(scene: &mut Scene, mat: usize, link: &Link) {
 /// A plait along a path; `ring`: it goes round the head instead of hanging. `r` is half its width in head heights,
 /// `turns` how often its strands change over along it: it has four links to a turn.
 pub fn plait(scene: &mut Scene, b: &Build, path: &[V3], r: f64, turns: f64, ring: bool) {
-    braid(scene, b, path, r, turns, ring, Lies::Free);
+    let most = clamp(turns * 4.0, 3.0, 44.0);
+    braid(scene, b, path, r, [0.0, most], ring, Lies::Free, None);
 }
 
 /// How a plait that hangs meets the body.
@@ -492,10 +535,22 @@ enum Lies {
     Front,
 }
 
-/// The same, met with the body as told.
-fn braid(scene: &mut Scene, b: &Build, path: &[V3], r: f64, turns: f64, ring: bool, lies: Lies) {
-    let n = ((turns * 4.0).round() as usize).clamp(3, 44);
-    let mid = smooth_path(path, n + 1);
+/// The same, met with the body as told and cut to hang `hangs` head heights, if not the whole path. A link begins every `spacing` head heights from the root, or further apart
+/// where that would make more than `most` of them; the last grows from nothing as the plait grows longer, so that no
+/// link moves or turns over at once.
+#[allow(clippy::too_many_arguments)]
+fn braid(
+    scene: &mut Scene,
+    b: &Build,
+    path: &[V3],
+    r: f64,
+    [spacing, most]: [f64; 2],
+    ring: bool,
+    lies: Lies,
+    hangs: Option<f64>,
+) {
+    const N: usize = 96;
+    let mid = Along::new(path).even(N);
     let (h, head) = (b.k.m.h, b.k.f.head);
     let line: Vec<V3> = if ring {
         mid.iter().map(|p| place(b, *p)).collect()
@@ -522,48 +577,69 @@ fn braid(scene: &mut Scene, b: &Build, path: &[V3], r: f64, turns: f64, ring: bo
             let [laid, _] = b.lying.hang(&pts, &outs, fall);
             laid
         };
-        smooth_path(&laid, n + 1)
+        Along::new(&laid)
+            .even(N)
             .into_iter()
             .map(|p| b.lying.press(p, r * h * 0.8))
             .collect()
     };
-    let last = line.len() - 1;
-    let long: f64 = (1..=last).map(|i| len(sub(line[i], line[i - 1]))).sum();
-    let gap = long / n as f64;
-    for i in 0..n {
-        let t = i as f64 / n as f64;
-        let along = unit(sub(line[i + 1], line[i]));
-        let at = mixv(line[i], line[i + 1], 0.5);
+    let outward: Vec<V3> = mid.iter().map(|p| app(&head, normal(*p))).collect();
+    let along_line = Along::new(&line);
+    let long = hangs.map_or(along_line.long(), |x| (x * h).min(along_line.long()));
+    let gap = (spacing * h).max(long / most).max(1e-6);
+    let count = (long / gap - 1e-9).ceil().max(1.0) as usize;
+    // the link whose middle lies at a length along the plait
+    let link_at = |i: usize| {
+        let s_at = (gap * (i as f64 + 0.5)).min(long);
+        let t = s_at / long.max(1e-9);
+        let along = unit(sub(
+            along_line.at((s_at + 0.5 * gap).min(long)),
+            along_line.at((s_at - 0.5 * gap).max(0.0)),
+        ));
+        let at = along_line.at(s_at);
+        let held = unit(along_line.of(&outward, s_at));
         let out = if ring {
-            app(&head, normal(mid[i]))
+            held
         } else {
             let lean = unit(sub(at, b.lying.lean(at)));
             // where it leaves the head, it faces out of the head
-            unit(mixv(app(&head, normal(mid[i])), lean, step(0.0, 0.3, t)))
+            unit(mixv(held, lean, step(0.0, 0.3, t)))
         };
         let side = unit(cross(along, out));
         let out = unit(cross(side, along));
         let s = if i % 2 == 0 { 1.0 } else { -1.0 };
         let q = r * h * if ring { 1.0 } else { 1.0 - 0.22 * t };
         let lean = unit(add(along, mul(side, -s * 0.85)));
-        let cross_way = unit(cross(out, lean));
-        let size = [(gap * 1.55).max(q * 1.1), q * 0.74, q * 0.64];
-        link(
-            scene,
-            b.mats.mane,
-            &Link {
-                at: add(at, add(mul(side, s * q * 0.3), mul(out, q * 0.1))),
-                long: lean,
-                wide: cross_way,
-                deep: out,
-                size,
-                id: i as f64,
-            },
-        );
+        Link {
+            at: add(at, add(mul(side, s * q * 0.3), mul(out, q * 0.1))),
+            long: lean,
+            wide: unit(cross(out, lean)),
+            deep: out,
+            size: [(gap * 1.55).max(q * 1.1), q * 0.74, q * 0.64],
+            id: i as f64,
+        }
+    };
+    for i in 0..count {
+        let mut one = link_at(i);
+        // the last comes out of the one before it as there is room for it: nothing appears or turns at once
+        let grown = clamp((long - gap * i as f64) / gap, 0.0, 1.0);
+        if i > 0 && grown < 1.0 {
+            let was = link_at(i - 1);
+            one = Link {
+                at: mixv(was.at, one.at, grown),
+                long: unit(mixv(was.long, one.long, grown)),
+                wide: unit(mixv(was.wide, one.wide, grown)),
+                deep: unit(mixv(was.deep, one.deep, grown)),
+                size: mixv(was.size, one.size, grown),
+                id: one.id,
+            };
+        }
+        link(scene, b.mats.mane, &one);
     }
     if !ring {
-        let along = unit(sub(line[last], line[last - 1]));
-        plait_end(scene, b, line[last], along, r);
+        let end = along_line.at(long);
+        let along = unit(sub(end, along_line.at((long - gap).max(0.0))));
+        plait_end(scene, b, end, along, r);
     }
 }
 
@@ -577,8 +653,7 @@ fn plait_end(scene: &mut Scene, b: &Build, end: V3, along: V3, r: f64) {
         .iter()
         .map(|t| {
             let down = add(mul(along, 1.0 - 0.6 * t), mul(b.up, -0.6 * t));
-            b.lying
-                .press(add(end, mul(unit(down), t * r * h * 2.1)), 0.006)
+            add(end, mul(unit(down), t * r * h * 2.1))
         })
         .collect();
     let outs = [out; 4];
@@ -614,7 +689,7 @@ fn as_far(points: &[V3], long: f64) -> Vec<V3> {
 
 /// The way to the front, in head coordinates: from behind and under the ear down against the neck, over the shoulder
 /// and down the chest.
-fn front_way(b: &Build, cut: &Hairdo, at: At, long: f64, r: f64) -> Vec<V3> {
+fn front_way(b: &Build, cut: &Hairdo, at: At, r: f64) -> Vec<V3> {
     let root = surface(b, cut, at);
     let start = add(root, mul(normal(root), 0.015));
     let s = if at.lon >= 0.0 { 1.0 } else { -1.0 };
@@ -639,7 +714,7 @@ fn front_way(b: &Build, cut: &Hairdo, at: At, long: f64, r: f64) -> Vec<V3> {
             }
         })
         .collect();
-    as_far(&way, long)
+    Along::new(&as_far(&way, LAID)).even(45)
 }
 
 /// The plaits that hang. Down the back a plait falls by the same weight as a tail (`fall_way`); to the front it goes
@@ -648,14 +723,23 @@ fn hanging_plait(scene: &mut Scene, b: &Build, cut: &Hairdo, at: At, r: f64, mos
     let long = own(cut).long * loaded(b);
     let front = to_front(cut);
     let way = if front {
-        front_way(b, cut, at, long, r)
+        front_way(b, cut, at, r)
     } else {
-        fall_way(b, cut, at, long, r, false).0
+        fall_way(b, cut, at, r, false).0
     };
     // no more links than the plaits of one head may cost
-    let turns = (long / (r * 0.95)).min(most) / 4.0;
     let lies = if front { Lies::Front } else { Lies::Back };
-    braid(scene, b, &way, r * loaded(b), turns, false, lies);
+    let links = [r * 0.95 * loaded(b), most];
+    braid(
+        scene,
+        b,
+        &way,
+        r * loaded(b),
+        links,
+        false,
+        lies,
+        Some(long),
+    );
 }
 
 /// Lays what a cut is tied into.
@@ -697,9 +781,8 @@ pub(super) fn tie_up(scene: &mut Scene, b: &Build, cut: &Hairdo, _knot_mat: usiz
                 })
                 .collect();
             // round the head: as many links as its length takes
-            let long: f64 = path.windows(2).map(|p| len(sub(p[1], p[0]))).sum();
             let r = 0.062 * thick;
-            plait(scene, b, &path, r, long / (r * 1.3) / 4.0, true);
+            braid(scene, b, &path, r, [r * 1.3, 44.0], true, Lies::Free, None);
         }
     }
 }

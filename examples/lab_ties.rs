@@ -5,7 +5,7 @@ use procedural_characters::figure::hairdo::{Front, Hairdo, Run, Tie};
 use procedural_characters::figure::person::{Beard, Cut, Feelings, Hat, Person, Whiskers};
 use procedural_characters::figure::picture::{Frame, Painter};
 use procedural_characters::figure::scene::Scene;
-use procedural_characters::figure::style::ready;
+use procedural_characters::figure::style::{ready, Style};
 use procedural_characters::figure::{build_figure, paint, Seen};
 use std::error::Error;
 
@@ -134,11 +134,146 @@ fn rows(sheet: &str) -> Vec<Hairdo> {
     }
 }
 
+/// The points of what is tied, in head heights.
+fn tied_points(style: &Style, hair: Hairdo) -> Vec<[f64; 3]> {
+    let person = Person {
+        hair,
+        ..Person::PLAIN
+    };
+    let calm = Feelings::default();
+    let actor = Actor::new(style, &person, &calm, Action::Idle);
+    let mut scene = Scene::new(0.8);
+    let marks = build_figure(&mut scene, &actor, 0.0, &Seen::default());
+    let h = Body::new(&person, style).h;
+    let tied = ["hair tail", "hair knot", "hair plait", "tie"];
+    let mut used: Vec<usize> = scene
+        .triangles
+        .iter()
+        .filter(|t| tied.contains(&scene.parts[usize::from(t.part)].as_str()))
+        .flat_map(|t| t.of)
+        .map(|i| i as usize)
+        .collect();
+    used.sort_unstable();
+    used.dedup();
+    used.into_iter()
+        .map(|i| {
+            let p = scene.vertices[i].place();
+            std::array::from_fn(|a| (p[a] - marks.head[a]) / h)
+        })
+        .collect()
+}
+
+/// The largest move of a point: paired by order where the count stays, else to the nearest of the other figure.
+fn moved(a: &[[f64; 3]], b: &[[f64; 3]]) -> f64 {
+    let d = |p: &[f64; 3], q: &[f64; 3]| (0..3).map(|i| (p[i] - q[i]).powi(2)).sum::<f64>();
+    if a.len() == b.len() {
+        return a
+            .iter()
+            .zip(b)
+            .map(|(p, q)| d(p, q))
+            .fold(0.0, f64::max)
+            .sqrt();
+    }
+    let one = |a: &[[f64; 3]], b: &[[f64; 3]]| {
+        a.iter()
+            .map(|p| b.iter().map(|q| d(p, q)).fold(f64::MAX, f64::min))
+            .fold(0.0, f64::max)
+    };
+    one(a, b).max(one(b, a)).sqrt()
+}
+
+/// Every measure turned in steps of a thousandth over its range, on a row of every kind of tie.
+fn sweep(style: &Style, only: Option<&str>) {
+    type Of = fn(&mut Hairdo, f64);
+    let measures: [(&str, [f64; 2], f64, Of); 7] = [
+        ("tail", Hairdo::TAIL, 0.001, |h, v| h.tail = v),
+        ("thick", Hairdo::THICK, 0.001, |h, v| h.thick = v),
+        ("tie_at", Hairdo::TIE_AT, 0.1, |h, v| h.tie_at = v),
+        ("lock", Hairdo::LOCK, 0.001, |h, v| h.lock = v),
+        ("wave", Hairdo::WAVE, 0.001, |h, v| h.wave = v),
+        ("turns", Hairdo::TURNS, 0.01, |h, v| h.turns = v),
+        ("curl", Hairdo::SHARE, 0.01, |h, v| h.curl = v),
+    ];
+    let row = |tie: Tie, tie_at: f64, base: Cut| Hairdo {
+        tie,
+        tie_at,
+        ..base.hairdo()
+    };
+    let kinds = [
+        ("Tail", row(Tie::Tail, 10.0, Cut::Ponytail)),
+        ("TopTail", row(Tie::Tail, 76.0, Cut::Ponytail)),
+        ("Tails", row(Tie::Tails, 30.0, Cut::Ponytail)),
+        ("SideTail", row(Tie::SideTail, 30.0, Cut::Ponytail)),
+        ("SideTailHigh", row(Tie::SideTail, 60.0, Cut::Ponytail)),
+        ("HalfTail", row(Tie::HalfTail, 22.0, Cut::HalfUp)),
+        ("Bun", row(Tie::Bun, 38.0, Cut::Bun)),
+        ("Buns", row(Tie::Buns, 48.0, Cut::Bun)),
+        ("HalfBun", row(Tie::HalfBun, 42.0, Cut::HalfUp)),
+        ("Plait", row(Tie::Plait, -6.0, Cut::Braid)),
+        ("HighPlait", row(Tie::Plait, 50.0, Cut::Braid)),
+        ("Plaits", row(Tie::Plaits, -12.0, Cut::TwinBraids)),
+        ("PlaitsBack", row(Tie::Plaits, 32.0, Cut::TwinBraids)),
+        ("SidePlait", row(Tie::SidePlait, 15.0, Cut::SideBraid)),
+        ("Crown", row(Tie::Crown, 44.0, Cut::Crown)),
+    ];
+    let mut jobs = Vec::new();
+    for (kind, hair) in kinds {
+        for m in measures {
+            if only.is_none_or(|o| o == m.0) {
+                jobs.push((kind, hair, m));
+            }
+        }
+    }
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let found = std::sync::Mutex::new(Vec::new());
+    std::thread::scope(|scope| {
+        for _ in 0..12 {
+            scope.spawn(|| loop {
+                let n = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                let Some(&(kind, hair, (what, [lo, hi], by, set))) = jobs.get(n) else {
+                    break;
+                };
+                let (mut most, mut at) = (0.0, lo);
+                let mut was: Vec<[f64; 3]> = Vec::new();
+                let steps = ((hi - lo) / by).round() as usize;
+                for i in 0..=steps {
+                    let v = lo + (hi - lo) * i as f64 / steps as f64;
+                    let mut hair = hair;
+                    set(&mut hair, v);
+                    let now = tied_points(style, hair);
+                    // where the form itself changes, at a stated threshold, nothing is measured
+                    let edge = what == "tie_at"
+                        && [20.0, 25.0, 30.0, 40.0]
+                            .iter()
+                            .any(|e| v - by * 1.01 < *e && v + by * 0.01 >= *e)
+                        && matches!(hair.tie, Tie::SideTail | Tie::Plaits);
+                    if i > 0 && !edge {
+                        let d = moved(&was, &now);
+                        if d > most {
+                            (most, at) = (d, v);
+                        }
+                    }
+                    was = now;
+                }
+                found
+                    .lock()
+                    .unwrap()
+                    .push((n, format!("{kind:<13} {what:<7} {most:.4} at {at:.3}")));
+            });
+        }
+    });
+    let mut found = found.into_inner().unwrap();
+    found.sort();
+    for (_, line) in found {
+        println!("{line}");
+    }
+}
+
 fn main() -> Result<(), Box<dyn Error>> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let out = args.first().ok_or("lab_ties OUT.ppm SHEET [close]")?;
     let name = args.get(1).map_or("cuts", String::as_str);
-    let close: f64 = args.get(2).map_or(Ok(0.32), |s| s.parse())?;
+    let close: f64 = args.get(2).map_or(Ok(0.32), |s| s.parse()).unwrap_or(0.32);
     if name == "who" {
         for n in 1..=24 {
             let p = Person::someone(n);
@@ -153,6 +288,10 @@ fn main() -> Result<(), Box<dyn Error>> {
         .find(|p| p.name == "prerender")
         .ok_or("no such profile")?;
     let style = profile.style(1.0);
+    if name == "sweep" {
+        sweep(&style, args.get(2).map(String::as_str));
+        return Ok(());
+    }
     let people: Vec<Person> = rows(name)
         .into_iter()
         .map(|hair| {
