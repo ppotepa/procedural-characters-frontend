@@ -10,7 +10,9 @@ use std::error::Error;
 
 const CELL: [usize; 2] = [200, 210];
 const TURNS: [f64; 4] = [0.0, 40.0, 90.0, 180.0];
-const SHEETS: [&str; 7] = ["zones", "stand", "curl", "shave", "line", "cuts", "bald"];
+const SHEETS: [&str; 8] = [
+    "zones", "stand", "curl", "shave", "line", "cuts", "bald", "parting",
+];
 
 fn cut(top: f64, sides: f64, back: f64) -> Hairdo {
     Hairdo {
@@ -23,6 +25,24 @@ fn cut(top: f64, sides: f64, back: f64) -> Hairdo {
         line: [43.0, 8.0, -28.0],
         ..Hairdo::PLAIN
     }
+}
+
+/// Rows with a parting that shows, then one of them at several widths of it.
+fn partings() -> Vec<Hairdo> {
+    let parted = |cut: Cut, run, parting| Hairdo {
+        run,
+        parting,
+        ..cut.hairdo()
+    };
+    let mut rows = vec![
+        parted(Cut::Long, Run::Centre, 0.014),
+        parted(Cut::Crop, Run::Side, 0.012),
+        parted(Cut::Bob, Run::Side, 0.016),
+        parted(Cut::TwinBraids, Run::Centre, 0.014),
+        parted(Cut::Waves, Run::Side, 0.014),
+    ];
+    rows.extend([0.0, 0.005, 0.01, 0.02].map(|w| parted(Cut::SidePart, Run::Side, w)));
+    rows
 }
 
 fn rows(sheet: &str) -> Vec<Hairdo> {
@@ -198,7 +218,14 @@ fn main() -> Result<(), Box<dyn Error>> {
         SHEETS.to_vec()
     };
     for name in named {
-        let rows: Vec<Vec<(Person, f64)>> = if name == "bald" {
+        // the parting is seen from above as well: the last column looks down on the head
+        let above = name == "parting";
+        let rows: Vec<Vec<(Person, f64)>> = if above {
+            partings()
+                .into_iter()
+                .map(|h| [0.0, 40.0, 90.0, 0.0].map(|t| (who(h, 0.0), t)).to_vec())
+                .collect()
+        } else if name == "bald" {
             rows(name)
                 .into_iter()
                 .flat_map(|h| {
@@ -231,7 +258,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                 };
                 let seen = Seen {
                     yaw: *turn,
-                    pitch: 8.0,
+                    pitch: if above && c == 3 { 55.0 } else { 8.0 },
                 };
                 let Some(picture) = paint(&mut painter, &[actor], 1.0, &seen, frame) else {
                     continue;

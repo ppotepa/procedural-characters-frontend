@@ -506,6 +506,9 @@ pub(super) fn mass(scene: &mut Scene, b: &Build, cut: &Hairdo, hat: &Covered) {
     if coned(cut) && hat.cover.is_none() {
         cones(scene, b, cut);
     }
+    if hat.cover.is_none() {
+        parted(scene, b, cut);
+    }
     // a part of its own: the checks take "hair" for what hangs and lies on the body
     let start = scene.surf("scalp", hair, &sheet, |_, _, r, c| {
         let lon = skull.lons[c];
@@ -625,6 +628,116 @@ fn brush(scene: &mut Scene, b: &Build) -> usize {
     );
     scene.materials[paint].weight = 1.2;
     paint
+}
+
+/// The crosswise rows of a parting from the brow to the crown.
+const STEPS: usize = 14;
+
+/// The line of scalp along a parting, as wide as `parting` says: a strip of skin from the hairline over the brow back
+/// to the crown, where it closes, and on each side of it the hair rising from it and going down again into the mass.
+/// Hair on end and ropes show none of their own, nor does a place the razor or baldness has left bare.
+fn parted(scene: &mut Scene, b: &Build, cut: &Hairdo) {
+    let wide = clamp(cut.parting, 0.0, Hairdo::PARTING[1]) * (1.0 - clamp(cut.stand, 0.0, 1.0));
+    let Some(at) = parting(cut) else {
+        return;
+    };
+    if wide <= 0.0 || cut.ropes > 0.0 {
+        return;
+    }
+    // how much there is of the valley at all: it comes in with the measure
+    let much = clamp(wide / 0.006, 0.0, 1.0);
+    let bound = b.who.person.bandage && !hats::colored(b.who.person.hat);
+    // a place of the skull that lies `x` to the side, at an angle over the middle from the front to the back
+    let place = |x: f64, angle: f64| {
+        let (y, z) = (angle * RAD).sin_cos();
+        let mut far = 0.45;
+        let mut at = (0.0, 0.0, [0.0; 3]);
+        for _ in 0..3 {
+            let p = [x, MIDDLE[1] + far * y, MIDDLE[2] + far * z];
+            let lon = p[0].atan2(p[2]) / RAD;
+            let lat = clamp(p[1] / len(p), -1.0, 1.0).asin() / RAD;
+            let on = b.skull.on(lon, lat);
+            far = len(sub(on, MIDDLE));
+            at = (lon, lat, on);
+        }
+        at
+    };
+    let grows = |angle: f64| {
+        let (lon, lat, _) = place(at, angle);
+        inside_at(cut, lon, lat)
+    };
+    // from the hairline over the brow to the crown
+    let end = 122.0;
+    let mut from = 20.0;
+    while from < 90.0 && grows(from) <= 0.0 {
+        from += 1.0;
+    }
+    if from >= 90.0 {
+        return;
+    }
+    let skin = blend(b.colors.skin, b.colors.hair, 0.12);
+    let skin = scene.material(skin.map(f64::from), Stuff::Skin, None);
+    scene.materials[skin].weight = 1.8;
+    // across: how far from the parting in half widths of the line and in shares of the slope, and how high
+    let flank = 2.2 * wide + 0.022 * much;
+    // how far the valley stands over the mass, in head heights: over the sheets that lie there
+    let lips = (0.03 + 0.12 * cut.lift.max(0.0)) * much;
+    let across: [&[[f64; 3]]; 3] = [
+        &[[-1.0, -1.0, -0.3], [-1.0, -0.5, 1.0], [-1.0, 0.0, 0.85]],
+        &[[-1.0, 0.0, 0.85], [1.0, 0.0, 0.85]],
+        &[[1.0, 0.0, 0.85], [1.0, 0.5, 1.0], [1.0, 1.0, -0.3]],
+    ];
+    for (i, cols) in across.into_iter().enumerate() {
+        let mut places = Vec::with_capacity(STEPS * cols.len());
+        for r in 0..STEPS {
+            let share = r as f64 / (STEPS - 1) as f64;
+            let angle = mix(from, end, share);
+            let open = 1.0 - step(0.75, 1.0, share);
+            for &[side, slope, high] in cols {
+                let x = at + side * 0.5 * wide * open + slope * flank;
+                let (lon, lat, on) = place(x, angle);
+                let deep = depth(cut, None, lon, lat).max(0.0);
+                let edge = inside_at(cut, lon, lat);
+                let lift = if edge > 0.0 {
+                    // at the hairline and at the crown it comes out of the mass and goes back into it
+                    let there = step(0.0, 6.0, edge) * (1.0 - step(0.9, 1.0, share));
+                    // toward the crown it sinks, or its end would stand up over the head
+                    let low = 1.0 - 0.6 * step(0.4, 0.85, share);
+                    mix(-0.012, lips * low / len(sub(on, MIDDLE)) * high, there)
+                } else {
+                    -0.04
+                };
+                let k = 1.0 + deep + lift;
+                let mut p: V3 = std::array::from_fn(|n| MIDDLE[n] + (on[n] - MIDDLE[n]) * k);
+                p[0] = x + (p[0] - on[0]).clamp(-0.004, 0.004);
+                let paint = cap_on(cut, [x, on[1], on[2]], lon, lat, deep);
+                places.push((p, unit(sub(on, MIDDLE)), paint));
+            }
+        }
+        let n = cols.len();
+        let sheet = Sheet {
+            rows_at: Some((0..STEPS).map(|r| r as f64).collect()),
+            cols_at: Some((0..n).map(|c| c as f64).collect()),
+            ..Sheet::new(0.0, 0.0)
+        };
+        let mat = if i == 1 { skin } else { b.mats.mane };
+        let start = scene.surf("scalp", mat, &sheet, |_, _, r, c| {
+            let p = places[r * n + c].0;
+            free(b, if bound { tied(b, p) } else { p })
+        });
+        for (vertex, (_, out, paint)) in scene.vertices[start..].iter_mut().zip(&places) {
+            vertex.on = paint.map(|x| x as f32);
+            let out = app(&b.k.f.head, *out);
+            let slope = vertex.slope.map(f64::from);
+            let out = if dot(slope, out) < 0.0 {
+                mul(out, -1.0)
+            } else {
+                out
+            };
+            // a shallow valley: lit mostly as the head under it is
+            vertex.slope = unit(mixv(slope, out, 0.85)).map(|x| x as f32);
+        }
+    }
 }
 
 /// How many colours the skin of a fade is painted in: so close that the grain of the stubble hides the steps.
