@@ -30,6 +30,12 @@ pub struct Paint {
     pub tips: f64,
     /// Strands of another colour among it: their material, and the share of the hair that is of it.
     pub strands: Option<(usize, f64)>,
+    /// Thin hair: the material of the skin seen between its strands, and the share of the threads that let it show.
+    pub thin: Option<(usize, f64)>,
+    /// Strands twisted into ropes: the material of the skin seen between rows of them on the skull, how far they
+    /// are twisted (0 to 1), the length of the hair in head heights, which sets how often a rope turns, and the
+    /// bundles of strands to a rope.
+    pub ropes: Option<(usize, f64, f64, f64)>,
 }
 
 /// Whether a place lies in a strand of the other colour: a strand is a thread far finer than a bundle and keeps its
@@ -39,6 +45,12 @@ fn of_other(across: f64, share: f64) -> bool {
 }
 /// Threads of another colour to a bundle of strands.
 const THREADS: f64 = 2.5;
+/// Gaps to a bundle of strands where thin hair lets the skin show.
+const GAPS: f64 = 4.0;
+/// Bundles of strands to a rope of twisted hair whose locks are 0.05 wide.
+pub const ROPE: f64 = 2.6;
+/// Turns of a rope to a head height of its length.
+const TURNS: f64 = 7.0;
 
 pub fn streaks(u: f64, v: f64, hit: &mut Hit, paint: &Paint) {
     let kind = (v / 2.0).floor();
@@ -55,6 +67,14 @@ pub fn streaks(u: f64, v: f64, hit: &mut Hit, paint: &Paint) {
                 hit.mat = other;
             }
         }
+        // between thin curls the skin shows in patches; bristles are thin by their own film
+        if let Some((skin, share)) = paint.thin.filter(|_| kind != 4.0) {
+            if noise(at[0] * 0.9 + 53.0, at[1] * 0.9) < 0.75 * share {
+                hit.mat = skin;
+                hit.light = -0.1;
+                return;
+            }
+        }
         hit.light = if kind == 3.0 {
             coils(at, 2.3)
         } else if kind == 4.0 {
@@ -64,8 +84,10 @@ pub fn streaks(u: f64, v: f64, hit: &mut Hit, paint: &Paint) {
         };
         return;
     }
-    // a bundle wanders a little on its way
-    let w = u + (noise(u * 0.23, t * 3.0) - 0.5) * 1.6;
+    // a bundle wanders a little on its way; a rope keeps to its own, so that what is cut between ropes is cut
+    // between them all the way
+    let loose = 1.0 - paint.ropes.map_or(0.0, |(_, far, ..)| far);
+    let w = u + (noise(u * 0.23, t * 3.0) - 0.5) * 1.6 * loose;
     let broad = noise(w * 0.42, t * 1.1 + 3.0) - 0.5;
     let fine = noise(w * 1.7, t * 2.3 + 9.0) - 0.5;
     let band = if kind == 2.0 {
@@ -93,9 +115,42 @@ pub fn streaks(u: f64, v: f64, hit: &mut Hit, paint: &Paint) {
     };
     hit.light =
         0.34 * broad + 0.16 * fine + 0.24 * band * paint.sheen - 0.16 * root + 0.05 * t + pale;
+    // strands twisted into ropes: each rope is round and lit along its middle, its strands wind round it in slanting
+    // turns, and it lies in shade where it meets the next; on the skull the skin shows between the rows
+    if let Some((skin, far, long, wide)) = paint.ropes {
+        let across = w / wide;
+        let (rope, x) = (across.floor(), 2.0 * (across - across.floor()) - 1.0);
+        let round = 1.0 - x * x;
+        let turn = TURNS * long.max(0.3) * t + hash(rope * 5.3 + 1.1) + 0.35 * x;
+        let wind = (turn.rem_euclid(1.0) - 0.5).abs() * 2.0;
+        let lit =
+            0.3 * round + 0.18 * (wind - 0.5) - 0.34 * (1.0 - round).powi(3) + 0.05 * t + pale;
+        hit.light = mix(hit.light, lit, far);
+        if kind == 1.0 && round < 0.3 * far {
+            hit.mat = skin;
+            hit.light = -0.08;
+            return;
+        }
+    }
     if let Some((other, share)) = paint.strands {
         if of_other(w, share) {
             hit.mat = other;
+        }
+    }
+    // thin hair lets the skin show between its strands, in fine broken threads: all over what lies on the skull, and
+    // only at the roots of what leaves it
+    if let Some((skin, share)) = paint.thin {
+        let thread = (w * GAPS).floor();
+        let near = if kind == 1.0 {
+            0.8
+        } else {
+            // (each gap closes at its own length, so that they end in no line)
+            1.0 - step(0.0, 0.06 + 0.3 * hash(thread * 9.17 + 2.3), t)
+        };
+        let gap = 0.7 * hash(thread * 5.71 + 11.3) + 0.3 * noise(w * 2.9, t * 6.0 + 23.0);
+        if gap < share * near {
+            hit.mat = skin;
+            hit.light = -0.1 + 0.1 * fine;
         }
     }
 }

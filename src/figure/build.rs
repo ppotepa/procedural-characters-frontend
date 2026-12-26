@@ -113,11 +113,24 @@ impl<'a> Build<'a> {
         let warm = blend(colors.hair, SILVER, even_beard * 0.92);
         let warm = blend(warm, [0x6a, 0x3a, 0x1c], 0.12 * (1.0 - grey_beard));
         colors.hair = blend(colors.hair, SILVER, even * 0.92);
-        let paint = |strands: f64, tips: f64| {
+        // hair that is thin lets the skin show between its strands: none of it on a full head, most of the threads
+        // on one nearly bare
+        let thin = 0.6 * clamp((person.hair.skin - 0.1) / 0.6, 0.0, 1.0);
+        let scalp = scene.material(
+            blend(colors.skin, colors.hair, 0.25).map(f64::from),
+            Stuff::Skin,
+            None,
+        );
+        let ropes = clamp(person.hair.ropes, 0.0, 1.0);
+        let long = person.hair.long();
+        let wide = clump::ROPE * clamp(person.hair.lock, 0.02, 0.09) / 0.05;
+        let paint = |strands: f64, tips: f64, thin: f64, ropes: f64| {
             let paint = clump::Paint {
                 sheen: clamp(person.hair.sheen, 0.0, 2.0),
                 tips,
                 strands: (strands > 0.0).then_some((silver, strands)),
+                thin: (thin > 0.0).then_some((scalp, thin)),
+                ropes: (ropes > 0.0).then_some((scalp, ropes, long, wide)),
             };
             let drawing: Drawing = Box::new(move |u, v, hit| clump::streaks(u, v, hit, &paint));
             Some(drawing)
@@ -129,9 +142,13 @@ impl<'a> Build<'a> {
             mane: scene.material(
                 colors.hair.map(f64::from),
                 Stuff::Hair,
-                paint(strands, clamp(person.hair.tips, 0.0, 0.4)),
+                paint(strands, clamp(person.hair.tips, 0.0, 0.4), thin, ropes),
             ),
-            beard: scene.material(warm.map(f64::from), Stuff::Hair, paint(strands_beard, 0.0)),
+            beard: scene.material(
+                warm.map(f64::from),
+                Stuff::Hair,
+                paint(strands_beard, 0.0, 0.0, 0.0),
+            ),
             band: scene.material(colors.ribbon.map(f64::from), Stuff::Cloth, None),
             fur: scene.material(
                 colors.fur.map(f64::from),
