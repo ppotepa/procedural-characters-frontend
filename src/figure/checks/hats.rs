@@ -23,7 +23,8 @@ const FAULT: f64 = 3.0;
 const POKES: f32 = 0.03;
 /// Where no hat leaves the hair free: under this height on the head, in head heights.
 const BELOW: f64 = -0.45;
-const YAWS: [f64; 4] = [0.0, 45.0, 90.0, 180.0];
+const BEHIND: f64 = 180.0;
+const YAWS: [f64; 4] = [0.0, 45.0, 90.0, BEHIND];
 
 const KINDS: [&str; 3] = ["through", "swallows", "lost"];
 const THROUGH: usize = 0;
@@ -166,6 +167,14 @@ fn faulty(found: Found) -> [bool; 3] {
     ]
 }
 
+/// Whether a place of a hat is a loose end of a kerchief, under what lies on the head. The ends hang behind the neck:
+/// from there they are to be seen, and from elsewhere hair may hang before them.
+fn is_loose_end(hat: Hat, at: V3) -> bool {
+    let d = at[0].atan2(at[2]).abs() / RAD;
+    let lat = (at[1] / len(at)).clamp(-1.0, 1.0).asin() / RAD;
+    hat == Hat::Kerchief && lat < cover(hat, d) - 6.0
+}
+
 /// A cut under every hat but none.
 fn hair_under(worn: Hairdo) -> Vec<(Hat, Found)> {
     let person = |hat| Person {
@@ -190,7 +199,8 @@ fn hair_under(worn: Hairdo) -> Vec<(Hat, Found)> {
                 }
                 let gap = full.depth[i] - under.depth[i];
                 if under.filled(i) && worn[usize::from(under.part[i])] && gap >= POKES {
-                    swallows += 1;
+                    let ends = is_loose_end(hat, view.place(i, under.depth[i]));
+                    swallows += i32::from(yaw == BEHIND || !ends);
                     continue;
                 }
                 let [x, y, z] = view.place(i, full.depth[i]);
@@ -402,100 +412,15 @@ fn no_named_beard_fights_a_hat() {
     hold(table("beard", &FACE, &rows), &KNOWN_BEARDS);
 }
 
-const KNOWN_CUTS: [(&str, &str); 17] = [
-    (
-        "Beret lost",
-        "highBraid highTail shavenBraid tendrilTail",
-    ),
-    (
-        "Brimmed lost",
-        "highBraid highTail shavenBraid tendrilTail",
-    ),
-    (
-        "Brimmed through",
-        "lowTwinBraids",
-    ),
-    (
-        "Coif lost",
-        "highBraid highTail shavenBraid tendrilTail",
-    ),
-    (
-        "Coif swallows",
-        "earBuns fringeBraid fringeLowBun fringeTail halfUp locksHalfUp longBraid longTail looseLowBun lowBun \
-         lowTwinBraids midBun oneSideBraid ponytail rowBraidsTail shortPlait sideBraid stubTail tendrilLowBun",
-    ),
-    (
-        "Coif through",
-        "braid earBuns fringeBraid fringeLoops fringeLowBun fringeTail halfUp locksHalfUp longBraid longLoops \
-         longTail longTwinBraids loops looseLowBun lowBun lowTwinBraids midBun oneSideBraid ponytail \
-         rowBraidsTail shortPlait shortTwinBraids sideBraid stubTail templePlaits templePlaitsMane \
-         templePlaitsShort templePlaitsWaves tendrilBraid tendrilLowBun twinTails",
-    ),
-    (
-        "FeltCap lost",
-        "highBraid highTail shavenBraid tendrilTail",
-    ),
-    (
-        "Helmet lost",
-        "highBraid highTail shavenBraid tendrilTail",
-    ),
-    (
-        "Helmet swallows",
-        "earBuns fringeBraid fringeLowBun fringeTail halfUp locksHalfUp longBraid longTail looseLowBun \
-         lowTwinBraids midBun ponytail rowBraidsTail stubTail",
-    ),
-    (
-        "Helmet through",
-        "braid earBuns fringeBraid fringeLoops fringeLowBun fringeTail halfUp locksHalfUp longBraid longLoops \
-         longTail longTwinBraids loops looseLowBun lowBun lowTwinBraids midBun ponytail rowBraidsTail \
-         shortPlait shortTwinBraids stubTail tendrilBraid tendrilLowBun twinTails",
-    ),
-    (
-        "Kerchief lost",
-        "highBraid highTail shavenBraid tendrilTail",
-    ),
+const KNOWN_CUTS: [(&str, &str); 1] = [
     (
         "Kerchief swallows",
-        "angledBob bandBob bandLong bandWaves bob braid centrePart crownAndLong curledEnds deepWaves earBuns \
-         fringeLoops fringeLowBun fringeRinglets fringeTail fringeTwinBraids halfUp halfUpCurls halfUpWaves \
-         locks locksHalfUp long longBob longCurls longCurtains longFringe longLayers longLoops longSidePart \
-         longSwept longSweptBack longTail longTwinBraids loops looseLowBun looseRinglets lowTwinBraids mane \
-         midBun oneSideBraid ponytail recedingSwept ringlets rowBraidsTail shag shortPlait shortTwinBraids \
-         shoulderFringe shoulderLocks shoulderRinglets sideBraid sideTail smallBraids sweptBack templePlaits \
-         templePlaitsMane templePlaitsShort templePlaitsWaves tendrilBraid thinOnTop twinBraids twinTails \
-         unkempt veryLong waves wavyBob wild",
-    ),
-    (
-        "Kerchief through",
-        "earBuns fringeBraid fringeLowBun fringeTail halfUp locksHalfUp longBraid longTail longTwinBraids \
-         looseLowBun lowTwinBraids midBun ponytail rowBraidsTail shortPlait shortTwinBraids stubTail \
-         twinTails",
-    ),
-    (
-        "KettleHat lost",
-        "highBraid highTail shavenBraid tendrilTail",
-    ),
-    (
-        "KettleHat through",
-        "fringeTail",
-    ),
-    (
-        "Straw lost",
-        "highBraid highTail shavenBraid tendrilTail",
-    ),
-    (
-        "Straw through",
-        "lowTwinBraids",
+        "bandLong crownAndLong deepWaves fringeRinglets halfUpCurls halfUpWaves locks long longCurtains \
+         longFringe longSidePart longSwept mane ringlets shoulderFringe shoulderRinglets smallBraids \
+         templePlaits templePlaitsMane unkempt veryLong wavyBob wild",
     ),
 ];
-const KNOWN_BEARDS: [(&str, &str); 9] = [
-    (
-        "Helmet through",
-        "braided bushyFull chinCurtain curlyBeard ducktail flaredAndMoustache flaredSideburns forked full \
-         hermit joinedChops long longAndWide longCurly longForked longSideburns muttonChops patriarch \
-         roundBeard shortBoxed shortCurly shortFull sideburns sideburnsAndStubble spade squareBeard trimmed \
-         twinBraided",
-    ),
+const KNOWN_BEARDS: [(&str, &str); 8] = [
     (
         "Hood lost",
         "chinCurtain chinStrap curlyChops flaredAndMoustache flaredSideburns heavyStubble jawLine joinedChops \
@@ -504,14 +429,13 @@ const KNOWN_BEARDS: [(&str, &str); 9] = [
     ),
     (
         "Hood swallows",
-        "bushyFull curlyBeard hermit longCurly patriarch",
+        "curlyBeard longCurly",
     ),
     (
         "Hood through",
-        "anchor braided braidedAndMoustache bushyFull chinCurtain chinStrap curlyBeard curlyChops ducktail \
-         flaredAndMoustache flaredSideburns forked full hermit jawLine joinedChops long longAndWide longCurly \
-         longForked longSideburns muttonChops neckBeard patriarch roundBeard shortBoxed shortCurly shortFull \
-         sideburns sideburnsAndStubble spade squareBeard trimmed twinBraided",
+        "braided braidedAndMoustache bushyFull chinCurtain curlyBeard curlyChops ducktail flaredAndMoustache \
+         flaredSideburns forked full hermit joinedChops long longAndWide longCurly longForked muttonChops \
+         neckBeard patriarch roundBeard shortBoxed shortCurly shortFull spade squareBeard trimmed twinBraided",
     ),
     (
         "KettleHat swallows",
