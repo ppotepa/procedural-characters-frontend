@@ -165,6 +165,9 @@ words!(
         RowBraidsTail "rowBraidsTail",
         RowBraidsBun "rowBraidsBun",
         LocksHalfUp "locksHalfUp",
+        BoundTail "boundTail",
+        LongBoundTail "longBoundTail",
+        ShavenBoundTail "shavenBoundTail",
     }
 );
 words!(

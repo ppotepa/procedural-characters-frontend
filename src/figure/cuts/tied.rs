@@ -746,6 +746,45 @@ pub(super) const fn row(cut: Cut) -> Option<Hairdo> {
             ropes: 1.0,
             ..Hairdo::PLAIN
         },
+        Cut::BoundTail => Hairdo {
+            line: [44.0, 6.0, -28.0],
+            top: 0.5,
+            sides: 0.5,
+            back: 0.5,
+            run: Run::Centre,
+            tie: Tie::BoundTail,
+            tie_at: -16.0,
+            tail: 1.0,
+            thick: 1.15,
+            ..Hairdo::PLAIN
+        },
+        Cut::LongBoundTail => Hairdo {
+            line: [44.0, 6.0, -28.0],
+            top: 0.5,
+            sides: 0.5,
+            back: 0.5,
+            run: Run::Centre,
+            tie: Tie::BoundTail,
+            tie_at: -16.0,
+            tail: 1.7,
+            thick: 1.2,
+            ..Hairdo::PLAIN
+        },
+        Cut::ShavenBoundTail => Hairdo {
+            line: [44.0, 10.0, -28.0],
+            shave: Shave::Sides,
+            shave_to: 36.0,
+            stubble: 0.6,
+            fade: 18.0,
+            top: 0.6,
+            sides: 0.05,
+            back: 0.05,
+            run: Run::Back,
+            tie: Tie::BoundTail,
+            tie_at: 40.0,
+            thick: 1.2,
+            ..Hairdo::PLAIN
+        },
         _ => return None,
     })
 }
